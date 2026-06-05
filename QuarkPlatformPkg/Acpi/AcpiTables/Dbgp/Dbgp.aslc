@@ -1,0 +1,53 @@
+/** @file
+  ACPI Debug Port Table (DBGP) instance for this platform.
+
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include "Dbgp.h"
+
+//
+// Debug Port Table
+//
+EFI_ACPI_DEBUG_PORT_DESCRIPTION_TABLE Dbgp = {
+  {
+    EFI_ACPI_2_0_DEBUG_PORT_TABLE_SIGNATURE,   // Signature "DBGP"
+    sizeof (EFI_ACPI_DEBUG_PORT_DESCRIPTION_TABLE), // Length
+    EFI_ACPI_DEBUG_PORT_TABLE_REVISION,        // Revision
+    0x00,                                      // Checksum (filled at runtime)
+    {' ', ' ', ' ', ' ', ' ', ' '},            // OEM ID (runtime override)
+    0,                                         // OEM Table ID
+    EFI_ACPI_OEM_DBGP_REVISION,                // OEM Revision
+    0,                                         // Creator ID
+    0                                          // Creator Revision
+  },
+
+  //
+  // DBGP-specific fields
+  //
+  EFI_ACPI_DBGP_INTERFACE_TYPE_FULL_16550,     // InterfaceType
+  {0,0,0},                                     // Reserved
+
+  //
+  // BaseAddress (GAS) for MMIO UART at 0x9412B000
+  //
+  {
+    EFI_ACPI_2_0_SYSTEM_MEMORY,  // AddressSpaceId
+    8,                           // RegisterBitWidth (only 8 bits valid)
+    0,                           // RegisterBitOffset
+    3,                           // AccessSize = DWORD (32-bit access)
+    0x000000009412B000           // Address
+  }
+};
+
+VOID*
+ReferenceAcpiTable (
+  VOID
+  )
+{
+  //
+  // Reference the table being generated to prevent the optimizer
+  // from removing it from the executable
+  //
+  return (VOID*)&Dbgp;
+}

@@ -1650,15 +1650,17 @@ EfiMemoryTypeToE820Type (
     case EfiBootServicesCode:
     case EfiBootServicesData:
     case EfiConventionalMemory:
+      return EfiAcpiAddressRangeMemory;
+
     //
-    // The memory of EfiRuntimeServicesCode and EfiRuntimeServicesData are
-    // usable memory for legacy OS, because legacy OS is not aware of EFI runtime concept.
-    // In ACPI specification, EfiRuntimeServiceCode and EfiRuntimeServiceData
-    // should be mapped to AddressRangeReserved. This statement is for UEFI OS, not for legacy OS.
+    // Upstream EDK2 reports EfiRuntimeServicesCode/Data as usable memory for
+    // legacy OSes. Firmware code or data left in that memory can be corrupted
+    // by a legacy OS loader that reuses it (e.g. Windows XP setup), so report
+    // it as reserved, as the ACPI specification says.
     //
     case EfiRuntimeServicesCode:
     case EfiRuntimeServicesData:
-      return EfiAcpiAddressRangeMemory;
+      return EfiAcpiAddressRangeReserved;
 
     case EfiPersistentMemory:
       return EfiAddressRangePersistentMemory;
@@ -1682,6 +1684,163 @@ EfiMemoryTypeToE820Type (
     default:
       return EfiAcpiAddressRangeReserved;
   }
+}
+
+/**
+  Rank an E820 type for overlap resolution. A higher rank wins.
+
+  @param  Type  E820 memory type
+
+  @return Rank of the type; RAM is lowest so it never hides a restricted range.
+
+**/
+STATIC
+UINTN
+E820OverlapRank (
+  IN  EFI_ACPI_MEMORY_TYPE  Type
+  )
+{
+  switch (Type) {
+    case EfiAcpiAddressRangeMemory:
+      return 0;
+    case EfiAcpiAddressRangeACPI:
+      return 1;
+    case EfiAddressRangePersistentMemory:
+      return 2;
+    case EfiAcpiAddressRangeNVS:
+      return 3;
+    default:
+      return 4;       // Reserved and anything unknown.
+  }
+}
+
+/**
+  Rebuild an E820 table so that no two entries overlap.
+
+  Where entries of different types overlap, the more restrictive type wins and
+  the other entry is split around it. The previous logic dropped any entry
+  contained in its predecessor and only ASSERTed that the types matched, so in
+  a RELEASE build a reserved range inside a larger RAM range was silently
+  reported to the OS as free RAM.
+
+  If the result does not fit in EFI_MAX_E820_ENTRY entries the table is left
+  unchanged.
+
+  @param  Table  E820 table, modified in place
+  @param  Count  Number of entries in Table
+
+  @return Number of entries in the resolved table (Count if unchanged).
+
+**/
+STATIC
+UINTN
+LegacyBiosResolveE820Overlaps (
+  IN OUT EFI_E820_ENTRY64  *Table,
+  IN     UINTN             Count
+  )
+{
+  UINT64            Bounds[2 * EFI_MAX_E820_ENTRY];
+  EFI_E820_ENTRY64  Result[EFI_MAX_E820_ENTRY];
+  UINTN             BoundCount;
+  UINTN             ResultCount;
+  UINTN             I;
+  UINTN             J;
+  UINT64            Value;
+  UINT64            SegBase;
+  UINT64            SegEnd;
+  UINTN             BestRank;
+  BOOLEAN           Covered;
+  EFI_ACPI_MEMORY_TYPE  BestType;
+
+  if (Count > EFI_MAX_E820_ENTRY) {
+    return Count;
+  }
+
+  //
+  // Collect every start and end address (zero-length entries are ignored).
+  //
+  BoundCount = 0;
+  for (I = 0; I < Count; I++) {
+    if (Table[I].Length == 0) {
+      continue;
+    }
+
+    Bounds[BoundCount++] = Table[I].BaseAddr;
+    Bounds[BoundCount++] = Table[I].BaseAddr + Table[I].Length;
+  }
+
+  //
+  // Insertion sort, then drop duplicates.
+  //
+  for (I = 1; I < BoundCount; I++) {
+    Value = Bounds[I];
+    for (J = I; J > 0 && Bounds[J - 1] > Value; J--) {
+      Bounds[J] = Bounds[J - 1];
+    }
+
+    Bounds[J] = Value;
+  }
+
+  J = 0;
+  for (I = 0; I < BoundCount; I++) {
+    if ((J == 0) || (Bounds[J - 1] != Bounds[I])) {
+      Bounds[J++] = Bounds[I];
+    }
+  }
+
+  BoundCount = J;
+
+  //
+  // For each segment between adjacent boundaries pick the winning type.
+  //
+  ResultCount = 0;
+  for (I = 0; I + 1 < BoundCount; I++) {
+    SegBase  = Bounds[I];
+    SegEnd   = Bounds[I + 1];
+    Covered  = FALSE;
+    BestRank = 0;
+    BestType = EfiAcpiAddressRangeMemory;
+
+    for (J = 0; J < Count; J++) {
+      if ((Table[J].Length == 0) ||
+          (Table[J].BaseAddr > SegBase) ||
+          ((Table[J].BaseAddr + Table[J].Length) < SegEnd))
+      {
+        continue;
+      }
+
+      if (!Covered || (E820OverlapRank (Table[J].Type) > BestRank)) {
+        Covered  = TRUE;
+        BestRank = E820OverlapRank (Table[J].Type);
+        BestType = Table[J].Type;
+      }
+    }
+
+    if (!Covered) {
+      continue;       // Gap between entries; leave it unreported.
+    }
+
+    if ((ResultCount > 0) &&
+        (Result[ResultCount - 1].Type == BestType) &&
+        ((Result[ResultCount - 1].BaseAddr + Result[ResultCount - 1].Length) == SegBase))
+    {
+      Result[ResultCount - 1].Length += SegEnd - SegBase;
+      continue;
+    }
+
+    if (ResultCount >= EFI_MAX_E820_ENTRY) {
+      DEBUG ((DEBUG_ERROR, "E820 overlap resolution overflowed; table left unchanged\n"));
+      return Count;
+    }
+
+    Result[ResultCount].BaseAddr = SegBase;
+    Result[ResultCount].Length   = SegEnd - SegBase;
+    Result[ResultCount].Type     = BestType;
+    ResultCount++;
+  }
+
+  CopyMem (Table, Result, ResultCount * sizeof (EFI_E820_ENTRY64));
+  return ResultCount;
 }
 
 /**
@@ -1714,13 +1873,13 @@ LegacyBiosBuildE820 (
   EFI_PEI_HOB_POINTERS         Hob;
   EFI_HOB_RESOURCE_DESCRIPTOR  *ResourceHob;
   UINTN                        TempIndex;
-  UINTN                        IndexSort;
   UINTN                        TempNextIndex;
   EFI_E820_ENTRY64             TempE820;
   EFI_ACPI_MEMORY_TYPE         TempType;
   BOOLEAN                      ChangedFlag;
   UINTN                        Above1MIndex;
   UINT64                       MemoryBlockLength;
+  UINT32                       LowMemTop;
 
   E820Table = (EFI_E820_ENTRY64 *)Private->E820Table;
 
@@ -1768,11 +1927,24 @@ LegacyBiosBuildE820 (
   //
   // First entry is 0 to (640k - EBDA)
   //
+  //
+  // The EBDA segment at 0x40E may not be set yet when this runs (a zero
+  // makes the whole of 0-640K reserved, leaving the loader no low memory).
+  // Fall back to the BDA memory size at 0x413, then to the usual 639KB top.
+  //
   ACCESS_PAGE0_CODE (
-    E820Table[0].BaseAddr = 0;
-    E820Table[0].Length   = (UINT64)((*(UINT16 *)(UINTN)0x40E) << 4);
-    E820Table[0].Type     = EfiAcpiAddressRangeMemory;
+    LowMemTop = (UINT32)(*(UINT16 *)(UINTN)0x40E) << 4;
+    if ((LowMemTop < 0x80000) || (LowMemTop > 0xA0000)) {
+      LowMemTop = (UINT32)(*(UINT16 *)(UINTN)0x413) << 10;
+    }
     );
+  if ((LowMemTop < 0x80000) || (LowMemTop > 0xA0000)) {
+    LowMemTop = 0x9FC00;
+  }
+
+  E820Table[0].BaseAddr = 0;
+  E820Table[0].Length   = (UINT64)LowMemTop;
+  E820Table[0].Type     = EfiAcpiAddressRangeMemory;
 
   //
   // Second entry is (640k - EBDA) to 640k
@@ -1921,35 +2093,10 @@ LegacyBiosBuildE820 (
   }
 
   //
-  // Remove the overlap range
+  // Resolve overlapping ranges. A restricted range (reserved, ACPI, NVS) that
+  // lies inside a RAM range must carve itself out of it, not be discarded.
   //
-  for (TempIndex = 1; TempIndex < Index; TempIndex++) {
-    if ((E820Table[TempIndex - 1].BaseAddr <= E820Table[TempIndex].BaseAddr) &&
-        ((E820Table[TempIndex - 1].BaseAddr + E820Table[TempIndex - 1].Length) >=
-         (E820Table[TempIndex].BaseAddr +E820Table[TempIndex].Length)))
-    {
-      //
-      // Overlap range is found
-      //
-      ASSERT (E820Table[TempIndex - 1].Type == E820Table[TempIndex].Type);
-
-      if (TempIndex == Index - 1) {
-        E820Table[TempIndex].BaseAddr = 0;
-        E820Table[TempIndex].Length   = 0;
-        E820Table[TempIndex].Type     = (EFI_ACPI_MEMORY_TYPE)0;
-        Index--;
-        break;
-      } else {
-        for (IndexSort = TempIndex; IndexSort < Index - 1; IndexSort++) {
-          E820Table[IndexSort].BaseAddr = E820Table[IndexSort + 1].BaseAddr;
-          E820Table[IndexSort].Length   = E820Table[IndexSort + 1].Length;
-          E820Table[IndexSort].Type     = E820Table[IndexSort + 1].Type;
-        }
-
-        Index--;
-      }
-    }
-  }
+  Index = LegacyBiosResolveE820Overlaps (E820Table, Index);
 
   Private->IntThunk->EfiToLegacy16InitTable.NumberE820Entries = (UINT32)Index;
   Private->IntThunk->EfiToLegacy16BootTable.NumberE820Entries = (UINT32)Index;

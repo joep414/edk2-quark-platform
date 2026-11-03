@@ -163,6 +163,8 @@ LegacyBiosBuildBbs (
   UINTN       BlockIndex;
   EFI_STATUS  Status;
 
+  Private->LegacyStringPoolBase   = (UINTN)Private->IntThunk->BbsDescStrings;
+  Private->LegacyStringPoolSize   = sizeof (Private->IntThunk->BbsDescStrings);
   Private->LegacyStringPoolOffset = 0;
 
   //
@@ -348,31 +350,6 @@ LegacyBiosBuildBbs (
         }
 
         //
-        // Ensure legacy string pool exists
-        //
-        if (Private->LegacyStringPoolBase == 0) {
-          UINTN PoolSize = 4096;
-          VOID *Pool;
-
-          Status = Private->LegacyBios.GetLegacyRegion (
-                                          &Private->LegacyBios,
-                                          PoolSize,
-                                          0,
-                                          0,
-                                          &Pool
-                                          );
-          if (!EFI_ERROR (Status)) {
-            Private->LegacyStringPoolBase   = (UINTN)Pool;
-            Private->LegacyStringPoolSize   = PoolSize;
-            Private->LegacyStringPoolOffset = 0;
-          } else {
-            DEBUG ((DEBUG_WARN,
-                    "LegacyBiosBuildBbs: GetLegacyRegion failed: %r\n",
-                    Status));
-          }
-        }
-
-        //
         // Convert DevicePath to text and stash it into REAL BBS table
         //
         if (Private->LegacyStringPoolBase != 0) {
@@ -390,23 +367,30 @@ LegacyBiosBuildBbs (
 
               CHAR8 *LegacyStrAddr = LegacyStringAlloc (Private, Length);
               if (LegacyStrAddr != NULL) {
-                Private->LegacyBios.CopyLegacyRegion (
-                                       &Private->LegacyBios,
-                                       Length,
-                                       LegacyStrAddr,
-                                       FilePathAscii
-                                       );
+                //
+                // The pool is plain low memory (below 1MB), copy directly.
+                //
+                CopyMem (LegacyStrAddr, FilePathAscii, Length);
+                Status = ((UINTN)LegacyStrAddr + Length <= 0x100000) ? EFI_SUCCESS : EFI_OUT_OF_RESOURCES;
 
-                UINTN Addr = (UINTN)LegacyStrAddr;
+                if (!EFI_ERROR (Status)) {
+                  UINTN Addr = (UINTN)LegacyStrAddr;
 
-                BbsTable[BbsIndex].DescStringSegment = (UINT16)(Addr >> 4);
-                BbsTable[BbsIndex].DescStringOffset  = (UINT16)(Addr & 0x0F);
+                  BbsTable[BbsIndex].DescStringSegment = (UINT16)(Addr >> 4);
+                  BbsTable[BbsIndex].DescStringOffset  = (UINT16)(Addr & 0x0F);
 
-                DEBUG ((DEBUG_INFO,
-                        "LegacyBiosBuildBbs: BbsIndex=%u DescString=%04x:%04x\n",
-                        (UINT32)BbsIndex,
-                        BbsTable[BbsIndex].DescStringSegment,
-                        BbsTable[BbsIndex].DescStringOffset));
+                  DEBUG ((DEBUG_INFO,
+                          "LegacyBiosBuildBbs: BbsIndex=%u DescString=%04x:%04x\n",
+                          (UINT32)BbsIndex,
+                          BbsTable[BbsIndex].DescStringSegment,
+                          BbsTable[BbsIndex].DescStringOffset));
+                } else {
+                  BbsTable[BbsIndex].DescStringSegment = 0;
+                  BbsTable[BbsIndex].DescStringOffset  = 0;
+                  DEBUG ((DEBUG_WARN,
+                          "LegacyBiosBuildBbs: string pool not real-mode addressable: %r\n",
+                          Status));
+                }
               } else {
                 DEBUG ((DEBUG_WARN,
                         "LegacyBiosBuildBbs: LegacyStringAlloc failed\n"));

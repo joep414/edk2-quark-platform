@@ -222,8 +222,7 @@ GetUefiFriendlyName (
   }
 
   if (EFI_ERROR(Status)) {
-      FreePool(DpCopy);
-      return EFI_NOT_FOUND;
+      goto TextFallback;
   }
 
   //
@@ -504,6 +503,7 @@ GetUefiFriendlyName (
   // 5. FINAL FALLBACK: DevicePathToText
   // ------------------------------------------------------------
   //
+TextFallback:
   {
     EFI_DEVICE_PATH_TO_TEXT_PROTOCOL *ToText;
     Status = gBS->LocateProtocol(
@@ -527,6 +527,52 @@ GetUefiFriendlyName (
 }
 
 /**
+  Remove trailing spaces (ATA/NVMe/SCSI identify strings are space padded).
+
+  @param Str   String to trim in place.
+**/
+VOID
+TrimTrailingSpaces (
+  IN OUT CHAR16  *Str
+  )
+{
+  UINTN  Len;
+
+  Len = StrLen (Str);
+  while ((Len > 0) && (Str[Len - 1] == L' ')) {
+    Str[--Len] = L'\0';
+  }
+}
+
+/**
+  Return the device path text the legacy BBS table stores in the description
+  string of a BBS entry, or NULL when the entry has none that we can trust.
+
+  The string is stashed in the low memory thunk by LegacyBiosBuildBbs();
+  an unset pointer means the entry has no device path string.
+
+  @param BbsEntry   The BBS entry.
+**/
+CHAR8 *
+LegacyBmGetBbsDescString (
+  IN BBS_TABLE  *BbsEntry
+  )
+{
+  UINTN  Addr;
+
+  Addr = ((UINTN)BbsEntry->DescStringSegment << 4) + BbsEntry->DescStringOffset;
+  if ((Addr < 0x1000) || (Addr >= 0x100000)) {
+    return NULL;
+  }
+
+  if (*(CHAR8 *)Addr == '\0') {
+    return NULL;
+  }
+
+  return (CHAR8 *)Addr;
+}
+
+/**
   Build Legacy Device Name String according.
 
   @param CurBBSEntry     BBS Table.
@@ -535,8 +581,9 @@ GetUefiFriendlyName (
   @param BootString      The output string.
 
 **/
+STATIC
 VOID
-LegacyBmBuildLegacyDevNameString (
+LegacyBmBuildLegacyDevNameStringUncached (
   IN  BBS_TABLE  *CurBBSEntry,
   IN  UINTN      Index,
   IN  UINTN      BufSize,
@@ -548,6 +595,9 @@ LegacyBmBuildLegacyDevNameString (
   CHAR8   *StringDesc;
   CHAR8   StringBufferA[LEGACY_BM_BOOT_DESCRIPTION_LENGTH + 1];
   CHAR16  StringBufferU[LEGACY_BM_BOOT_DESCRIPTION_LENGTH + 1];
+  BOOLEAN HaveFriendlyName;
+
+  HaveFriendlyName = FALSE;
 
   //
   // Debug: print BBS entry basics
@@ -590,29 +640,7 @@ LegacyBmBuildLegacyDevNameString (
   //
   // Try to interpret the BBS description as a DevicePath text string
   //
-  StringDesc = NULL;
-
-  UINTN RealModePtr =
-    ((UINTN)CurBBSEntry->DescStringSegment << 4) +
-      CurBBSEntry->DescStringOffset;
-
-  DEBUG((DEBUG_INFO,
-          "[LegacyBm] DescString Seg:Off = %04x:%04x  RealModePtr=%p\n",
-          CurBBSEntry->DescStringSegment,
-          CurBBSEntry->DescStringOffset,
-          (VOID*)RealModePtr));
-    
-  //
-  // Only allow access inside the CSM16 shadow region
-  //
-  if (RealModePtr >= 0xE0000 && RealModePtr < 0x100000) {
-    StringDesc = (CHAR8 *)RealModePtr;
-    DEBUG((DEBUG_INFO,
-          "[LegacyBm] StringDesc appears valid in shadow region\n"));
-  } else {
-    DEBUG((DEBUG_INFO,
-          "[LegacyBm] StringDesc OUTSIDE shadow region, ignoring\n"));
-  }
+  StringDesc = LegacyBmGetBbsDescString (CurBBSEntry);
 
   if (StringDesc != NULL) {
 
@@ -623,8 +651,12 @@ LegacyBmBuildLegacyDevNameString (
     //
     // Copy ASCII description
     //
-    CopyMem(StringBufferA, StringDesc, LEGACY_BM_BOOT_DESCRIPTION_LENGTH);
-    StringBufferA[LEGACY_BM_BOOT_DESCRIPTION_LENGTH] = 0;
+    AsciiStrnCpyS (
+      StringBufferA,
+      ARRAY_SIZE (StringBufferA),
+      StringDesc,
+      LEGACY_BM_BOOT_DESCRIPTION_LENGTH
+      );
 
     AsciiStrToUnicodeStrS(
       StringBufferA,
@@ -664,6 +696,7 @@ LegacyBmBuildLegacyDevNameString (
         //
         // Replace Type with friendly name
         //
+        TrimTrailingSpaces (Friendly);
         StrnCpyS(
           StringBufferU,
           ARRAY_SIZE(StringBufferU),
@@ -671,6 +704,7 @@ LegacyBmBuildLegacyDevNameString (
           ARRAY_SIZE(StringBufferU) - 1
         );
         Type = StringBufferU;
+        HaveFriendlyName = (BOOLEAN)(StringBufferU[0] != L'\0');
       } else {
         DEBUG((DEBUG_INFO,
                "[LegacyBm] GetUefiFriendlyName() FAILED\n"));
@@ -687,9 +721,10 @@ LegacyBmBuildLegacyDevNameString (
   }
 
   //
-  // SATA harddisk naming: Harddisk 0–11
+  // Generic SATA harddisk naming: Harddisk 0–11. A real device name already
+  // identifies the disk, so the index is only appended to the generic name.
   //
-  if ((Index >= 5) && (Index <= 16) &&
+  if (!HaveFriendlyName && (Index >= 5) && (Index <= 16) &&
       ((CurBBSEntry->DeviceType == BBS_HARDDISK) ||
        (CurBBSEntry->DeviceType == BBS_CDROM)))
   {
@@ -704,6 +739,78 @@ LegacyBmBuildLegacyDevNameString (
          BootString));
   DEBUG((DEBUG_INFO,
          "[LegacyBm] ---- END BuildLegacyDevNameString() ----\n\n"));
+}
+
+#define LEGACY_BM_NAME_CACHE_SIZE  0x100  // matches MAX_BBS_ENTRIES
+
+typedef struct {
+  UINTN    DescAddr;
+  UINT16   DeviceType;
+  UINT8    Bus;
+  UINT8    Device;
+  UINT8    Function;
+  CHAR16   *Name;
+} LEGACY_BM_NAME_CACHE;
+
+STATIC LEGACY_BM_NAME_CACHE  mNameCache[LEGACY_BM_NAME_CACHE_SIZE];
+
+/**
+  Build Legacy Device Name String.
+
+  Building the name queries the device (USB string descriptors, ATA identify,
+  ...) and the boot option match/refresh code asks for the same entry many
+  times. A flaky answer would make the name flip between runs and so make
+  boot options get deleted and re-created, so the first answer for a BBS entry
+  is remembered. The BBS table is built once per boot, so the cache is
+  never stale.
+
+  @param CurBBSEntry     BBS Table.
+  @param Index           Index.
+  @param BufSize         The buffer size.
+  @param BootString      The output string.
+**/
+VOID
+LegacyBmBuildLegacyDevNameString (
+  IN  BBS_TABLE  *CurBBSEntry,
+  IN  UINTN      Index,
+  IN  UINTN      BufSize,
+  OUT CHAR16     *BootString
+  )
+{
+  LEGACY_BM_NAME_CACHE  *Cache;
+  UINTN                 DescAddr;
+
+  if (Index >= LEGACY_BM_NAME_CACHE_SIZE) {
+    LegacyBmBuildLegacyDevNameStringUncached (CurBBSEntry, Index, BufSize, BootString);
+    return;
+  }
+
+  Cache    = &mNameCache[Index];
+  DescAddr = ((UINTN)CurBBSEntry->DescStringSegment << 4) + CurBBSEntry->DescStringOffset;
+
+  if ((Cache->Name != NULL) &&
+      (Cache->DescAddr == DescAddr) &&
+      (Cache->DeviceType == CurBBSEntry->DeviceType) &&
+      (Cache->Bus == CurBBSEntry->Bus) &&
+      (Cache->Device == CurBBSEntry->Device) &&
+      (Cache->Function == CurBBSEntry->Function))
+  {
+    UnicodeSPrint (BootString, BufSize, L"%s", Cache->Name);
+    return;
+  }
+
+  LegacyBmBuildLegacyDevNameStringUncached (CurBBSEntry, Index, BufSize, BootString);
+
+  if (Cache->Name != NULL) {
+    FreePool (Cache->Name);
+  }
+
+  Cache->Name       = AllocateCopyPool (StrSize (BootString), BootString);
+  Cache->DescAddr   = DescAddr;
+  Cache->DeviceType = CurBBSEntry->DeviceType;
+  Cache->Bus        = CurBBSEntry->Bus;
+  Cache->Device     = CurBBSEntry->Device;
+  Cache->Function   = CurBBSEntry->Function;
 }
 
 /**
@@ -1058,12 +1165,13 @@ LegacyBmCreateLegacyBootOption (
   //
   // Create the BBS device path with description string
   //
-  CHAR8 *AsciiDesc = (CHAR8 *)(
-      ((UINTN)BbsEntry->DescStringSegment << 4) +
-      BbsEntry->DescStringOffset
-  );
+  CHAR8 *AsciiDesc = LegacyBmGetBbsDescString (BbsEntry);
 
-  AsciiStrCpyS(HelpString, sizeof(HelpString), AsciiDesc);
+  HelpString[0] = '\0';
+  if (AsciiDesc != NULL) {
+    AsciiStrnCpyS (HelpString, ARRAY_SIZE (HelpString), AsciiDesc, LEGACY_BM_BOOT_DESCRIPTION_LENGTH);
+  }
+
   StringLen  = AsciiStrLen (HelpString);
   DevicePath = AllocatePool (sizeof (BBS_BBS_DEVICE_PATH) + StringLen + END_DEVICE_PATH_LENGTH);
   ASSERT (DevicePath != NULL);
@@ -1964,10 +2072,23 @@ LegacyBmFindBootOption (
   UINTN  Index;
 
   for (Index = 0; Index < Count; Index++) {
+    //
+    // A legacy option is the same option when the name, device type and device
+    // path string agree. The status flags and the BBS index are volatile
+    // (they change between boots), so they must not make an option look new.
+    //
+    if ((DevicePathType (Array[Index].FilePath) != BBS_DEVICE_PATH) ||
+        (DevicePathSubType (Array[Index].FilePath) != BBS_BBS_DP))
+    {
+      continue;
+    }
+
     if ((StrCmp (Key->Description, Array[Index].Description) == 0) &&
-        (CompareMem (Key->FilePath, Array[Index].FilePath, GetDevicePathSize (Key->FilePath)) == 0) &&
-        (Key->OptionalDataSize == Array[Index].OptionalDataSize) &&
-        (CompareMem (Key->OptionalData, Array[Index].OptionalData, Key->OptionalDataSize) == 0))
+        (LegacyBmDeviceType (Key->FilePath) == LegacyBmDeviceType (Array[Index].FilePath)) &&
+        (AsciiStrCmp (
+           ((BBS_BBS_DEVICE_PATH *)Key->FilePath)->String,
+           ((BBS_BBS_DEVICE_PATH *)Array[Index].FilePath)->String
+           ) == 0))
     {
       return (INTN)Index;
     }

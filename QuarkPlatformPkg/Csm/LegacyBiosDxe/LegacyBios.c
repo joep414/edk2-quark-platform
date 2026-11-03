@@ -1107,23 +1107,27 @@ LegacyBiosInstall (
   MemorySize = PcdGet32 (PcdHighPmmMemorySize);
   ASSERT ((MemorySize & 0xFFF) == 0);
   //
-  // Allocate high PMM Memory under 16 MB
+  // Allocate high PMM Memory below 4GB first, which places it at the top of
+  // free memory. SeaBIOS reserves the end of this block for its high tables,
+  // so putting it under 16MB left a reserved hole there that cut the
+  // contiguous RAM from 1MB short (grub4dos reported about 14MB). Nothing on
+  // this platform needs the block to be reachable by 24-bit ISA DMA.
   //
   Status = AllocateLegacyMemory (
              AllocateMaxAddress,
              EfiBootServicesCode,
-             0x1000000,
+             0xFFFFFFFF,
              EFI_SIZE_TO_PAGES (MemorySize),
              &MemoryAddress
              );
   if (EFI_ERROR (Status)) {
     //
-    // If it fails, allocate high PMM Memory under 4GB
+    // If it fails, fall back to high PMM Memory under 16 MB
     //
     Status = AllocateLegacyMemory (
                AllocateMaxAddress,
                EfiBootServicesCode,
-               0xFFFFFFFF,
+               0x1000000,
                EFI_SIZE_TO_PAGES (MemorySize),
                &MemoryAddress
                );

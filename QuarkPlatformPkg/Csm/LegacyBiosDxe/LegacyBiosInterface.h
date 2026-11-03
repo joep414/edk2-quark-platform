@@ -62,6 +62,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 //         redesign of BDS library
 //
 #define MAX_BBS_ENTRIES  0x100
+#define LEGACY_BBS_DESC_POOL_SIZE  4096
 
 //
 // Thunk Status Codes
@@ -283,6 +284,13 @@ typedef struct {
   EFI_LEGACY_INSTALL_PCI_HANDLER       PciHandler;
   EFI_DISPATCH_OPROM_TABLE             DispatchOpromTable;
   BBS_TABLE                            BbsTable[MAX_BBS_ENTRIES];
+
+  //
+  // Device path strings referenced by BBS entries (DescString). Lives in the
+  // low memory thunk (below 1MB) because the SeaBIOS f-segment heap is far
+  // too small to hold them.
+  //
+  CHAR8                                BbsDescStrings[LEGACY_BBS_DESC_POOL_SIZE];
 } LOW_MEMORY_THUNK;
 
 #elif defined (MDE_CPU_X64)
@@ -328,6 +336,13 @@ typedef struct {
   EFI_LEGACY_INSTALL_PCI_HANDLER       PciHandler;
   EFI_DISPATCH_OPROM_TABLE             DispatchOpromTable;
   BBS_TABLE                            BbsTable[MAX_BBS_ENTRIES];
+
+  //
+  // Device path strings referenced by BBS entries (DescString). Lives in the
+  // low memory thunk (below 1MB) because the SeaBIOS f-segment heap is far
+  // too small to hold them.
+  //
+  CHAR8                                BbsDescStrings[LEGACY_BBS_DESC_POOL_SIZE];
 } LOW_MEMORY_THUNK;
 
 #endif

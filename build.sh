@@ -35,7 +35,7 @@ echo "    RAM Size   : $RAM_SIZE"
 echo ""
 
 # --- Optional CSM build ---
-if $CSM_ENABLED; then
+if [[ "$CSM_ENABLED" == "TRUE" ]]; then
     echo "Building SeaBIOS CSM binary"
 
     cp --update=none -- ".config" "./seabios/.config"

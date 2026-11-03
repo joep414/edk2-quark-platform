@@ -15,7 +15,10 @@ typedef short int16_t;
 typedef unsigned short uint16_t;
 typedef int int32_t;
 typedef unsigned int uint32_t;
+// bool is a keyword in C23 (GCC 15 default)
+#if !defined(__STDC_VERSION__) || (__STDC_VERSION__ < 202311L)
 typedef unsigned char bool;
+#endif
 typedef unsigned int size_t;
 
 #ifdef ASM_INC

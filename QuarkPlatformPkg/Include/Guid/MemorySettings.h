@@ -9,7 +9,7 @@
 
 #define QUARK_MEMORY_SETTINGS_NAME       L"MemorySettings"
 #define QUARK_MEMORY_SETTINGS_SIGNATURE  0x51534D54
-#define QUARK_MEMORY_SETTINGS_VERSION    6
+#define QUARK_MEMORY_SETTINGS_VERSION    7
 #define QUARK_MEMORY_SETTINGS_GUID \
   { 0x5d49a1f2, 0x42c7, 0x4ce4, { 0x9a, 0x63, 0x74, 0x1e, 0x2d, 0x81, 0xb0, 0x36 } }
 
@@ -51,8 +51,6 @@ typedef struct {
 typedef struct {
   UINT32  Signature;
   UINT16  Version;
-  UINT8   DramWidth;
-  UINT8   RankMask;
   UINT8   DramSpeed;
   UINT8   Reserved0;
   UINT8   tRAS;
@@ -60,7 +58,7 @@ typedef struct {
   UINT8   tRRD;
   UINT8   tFAW;
   UINT8   tCL;
-  UINT8   Reserved1[9];
+  UINT8   Reserved1[11];
 } QUARK_MEMORY_SETTINGS;
 
 #define QUARK_MEMORY_EFFECTIVE_VERSION    2

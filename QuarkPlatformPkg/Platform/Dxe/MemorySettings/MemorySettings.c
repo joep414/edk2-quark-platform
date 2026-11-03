@@ -71,8 +71,6 @@ MemorySettingsBuildDefaults (
   ZeroMem (Settings, sizeof (*Settings));
   Settings->Signature   = QUARK_MEMORY_SETTINGS_SIGNATURE;
   Settings->Version     = QUARK_MEMORY_SETTINGS_VERSION;
-  Settings->DramWidth   = BuildDefaults->DramWidth;
-  Settings->RankMask    = BuildDefaults->RankMask;
   Settings->DramSpeed   = BuildDefaults->DramSpeed;
   Settings->tCL         = BuildDefaults->tCL;
   Settings->tRAS        = MemoryPsToClocks (BuildDefaults->tRAS, BuildDefaults->DramSpeed);

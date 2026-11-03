@@ -92,8 +92,6 @@ MrcUserSettingsAreValid (
 {
   if ((Settings->Signature != QUARK_MEMORY_SETTINGS_SIGNATURE) ||
       (Settings->Version != QUARK_MEMORY_SETTINGS_VERSION) ||
-      (Settings->DramWidth > 1) ||
-      ((Settings->RankMask != 1) && (Settings->RankMask != 3)) ||
       (Settings->DramSpeed > 1) ||
       ((Settings->DramSpeed == 1) && (BuildDefaults->DramSpeed != 1)) ||
       (Settings->tCL < 5) || (Settings->tCL > 8) ||
@@ -148,16 +146,14 @@ MrcApplyUserSettings (
     return;
   }
 
-  MrcData->dram_width       = Settings.DramWidth;
-  MrcData->rank_enables     = Settings.RankMask;
   MrcData->ddr_speed        = Settings.DramSpeed;
   MrcData->params.tCL       = Settings.tCL;
   MrcData->params.tRAS      = (UINT32)Settings.tRAS * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
   MrcData->params.tWTR      = (UINT32)Settings.tWTR * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
   MrcData->params.tRRD      = (UINT32)Settings.tRRD * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
   MrcData->params.tFAW      = (UINT32)Settings.tFAW * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
-  DEBUG ((EFI_D_INFO, "MemorySettings applied: build density=%d width=%d ranks=%d speed=%d\n",
-    MrcData->params.DENSITY, MrcData->dram_width, MrcData->rank_enables, MrcData->ddr_speed));
+  DEBUG ((EFI_D_INFO, "MemorySettings applied: build density=%d speed=%d tCL=%d\n",
+    MrcData->params.DENSITY, MrcData->ddr_speed, MrcData->params.tCL));
 }
 
 STATIC

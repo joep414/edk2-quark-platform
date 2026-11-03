@@ -23,22 +23,6 @@ formset
       help = STRING_TOKEN(STR_ACTIVE_CONFIG),
       text = STRING_TOKEN(STR_ACTIVE_CONFIG);
 
-    oneof varid = MemorySettings.DramWidth,
-      prompt = STRING_TOKEN(STR_DRAM_WIDTH),
-      help = STRING_TOKEN(STR_DRAM_WIDTH_HELP),
-      flags = RESET_REQUIRED,
-      option text = STRING_TOKEN(STR_WIDTH_X8), value = 0, flags = DEFAULT;
-      option text = STRING_TOKEN(STR_WIDTH_X16), value = 1, flags = 0;
-    endoneof;
-
-    oneof varid = MemorySettings.RankMask,
-      prompt = STRING_TOKEN(STR_RANKS),
-      help = STRING_TOKEN(STR_RANKS_HELP),
-      flags = RESET_REQUIRED,
-      option text = STRING_TOKEN(STR_RANK_SINGLE), value = 1, flags = DEFAULT;
-      option text = STRING_TOKEN(STR_RANK_DUAL), value = 3, flags = 0;
-    endoneof;
-
     oneof varid = MemorySettings.DramSpeed,
       prompt = STRING_TOKEN(STR_DRAM_SPEED),
       help = STRING_TOKEN(STR_DRAM_SPEED_HELP),

@@ -31,55 +31,59 @@ formset
       option text = STRING_TOKEN(STR_SPEED_1066), value = 1, flags = 0;
     endoneof;
 
-    numeric varid = MemorySettings.tCL,
+    oneof varid = MemorySettings.tCL,
       prompt = STRING_TOKEN(STR_TCL),
       help = STRING_TOKEN(STR_TCL_HELP),
       flags = RESET_REQUIRED,
-      minimum = 5,
-      maximum = 8,
-      step = 1,
-      default = 6,
-    endnumeric;
+      option text = STRING_TOKEN(STR_CLK_5), value = 5, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_6), value = 6, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_CLK_7), value = 7, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_8), value = 8, flags = 0;
+    endoneof;
 
-    numeric varid = MemorySettings.tRAS,
+    oneof varid = MemorySettings.tRAS,
       prompt = STRING_TOKEN(STR_TRAS),
       help = STRING_TOKEN(STR_TRAS_HELP),
       flags = RESET_REQUIRED,
-      minimum = 14,
-      maximum = 29,
-      step = 1,
-      default = 20,
-    endnumeric;
+      option text = STRING_TOKEN(STR_CLK_20), value = 20, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_CLK_22), value = 22, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_24), value = 24, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_26), value = 26, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_28), value = 28, flags = 0;
+    endoneof;
 
-    numeric varid = MemorySettings.tWTR,
+    oneof varid = MemorySettings.tWTR,
       prompt = STRING_TOKEN(STR_TWTR),
       help = STRING_TOKEN(STR_TWTR_HELP),
       flags = RESET_REQUIRED,
-      minimum = 2,
-      maximum = 11,
-      step = 1,
-      default = 4,
-    endnumeric;
+      option text = STRING_TOKEN(STR_CLK_4), value = 4, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_CLK_5), value = 5, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_6), value = 6, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_7), value = 7, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_8), value = 8, flags = 0;
+    endoneof;
 
-    numeric varid = MemorySettings.tRRD,
+    oneof varid = MemorySettings.tRRD,
       prompt = STRING_TOKEN(STR_TRRD),
       help = STRING_TOKEN(STR_TRRD_HELP),
       flags = RESET_REQUIRED,
-      minimum = 4,
-      maximum = 7,
-      step = 1,
-      default = 4,
-    endnumeric;
+      option text = STRING_TOKEN(STR_CLK_4), value = 4, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_CLK_5), value = 5, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_6), value = 6, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_7), value = 7, flags = 0;
+    endoneof;
 
-    numeric varid = MemorySettings.tFAW,
+    oneof varid = MemorySettings.tFAW,
       prompt = STRING_TOKEN(STR_TFAW),
       help = STRING_TOKEN(STR_TFAW_HELP),
       flags = RESET_REQUIRED,
-      minimum = 9,
-      maximum = 40,
-      step = 1,
-      default = 28,
-    endnumeric;
+      option text = STRING_TOKEN(STR_CLK_20), value = 20, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_24), value = 24, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_28), value = 28, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_CLK_32), value = 32, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_36), value = 36, flags = 0;
+      option text = STRING_TOKEN(STR_CLK_40), value = 40, flags = 0;
+    endoneof;
 
     text
       help = STRING_TOKEN(STR_LOAD_DEFAULTS),

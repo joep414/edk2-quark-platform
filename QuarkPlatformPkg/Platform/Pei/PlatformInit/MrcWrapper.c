@@ -95,10 +95,11 @@ MrcUserSettingsAreValid (
       (Settings->DramSpeed > 1) ||
       ((Settings->DramSpeed == 1) && (BuildDefaults->DramSpeed != 1)) ||
       (Settings->tCL < 5) || (Settings->tCL > 8) ||
-      (Settings->tRAS < 14) || (Settings->tRAS > 29) ||
-      (Settings->tWTR < 2) || (Settings->tWTR > 11) ||
+      ((Settings->DramSpeed == 1) && (Settings->tCL < 6)) ||
+      (Settings->tRAS < 20) || (Settings->tRAS > 28) ||
+      (Settings->tWTR < 4) || (Settings->tWTR > 8) ||
       (Settings->tRRD < 4) || (Settings->tRRD > 7) ||
-      (Settings->tFAW < 9) || (Settings->tFAW > 40)) {
+      (Settings->tFAW < 20) || (Settings->tFAW > 40)) {
     return FALSE;
   }
 

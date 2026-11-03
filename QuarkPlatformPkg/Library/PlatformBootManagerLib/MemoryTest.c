@@ -39,12 +39,14 @@ MemoryTest (
 
   RequireSoftECCInit = FALSE;
 
+  DEBUG ((DEBUG_INFO, "MemoryTest: entered, level %d\n", (UINTN)Level));
   Status = gBS->LocateProtocol (
                   &gEfiGenericMemTestProtocolGuid,
                   NULL,
                   (VOID **) &GenMemoryTest
                   );
   if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "MemoryTest: GenericMemTest protocol not found (%r); memory will not be promoted\n", Status));
     return EFI_SUCCESS;
   }
 
@@ -53,6 +55,7 @@ MemoryTest (
                                 Level,
                                 &RequireSoftECCInit
                                 );
+  DEBUG ((DEBUG_INFO, "MemoryTest: init status %r, level %d\n", Status, (UINTN)Level));
   if (Status == EFI_NO_MEDIA) {
     //
     // The PEI codes also have the relevant memory test code to check the memory,
@@ -77,7 +80,14 @@ MemoryTest (
     }
   } while (Status != EFI_NOT_FOUND);
 
+  DEBUG ((
+    DEBUG_INFO,
+    "MemoryTest: tested 0x%lx of 0x%lx bytes\n",
+    TestedMemorySize,
+    TotalMemorySize
+    ));
   Status = GenMemoryTest->Finished (GenMemoryTest);
+  DEBUG ((DEBUG_INFO, "MemoryTest: finished status %r\n", Status));
 
   return EFI_SUCCESS;
 }

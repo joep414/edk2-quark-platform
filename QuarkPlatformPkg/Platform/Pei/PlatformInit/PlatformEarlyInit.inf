@@ -105,6 +105,8 @@
 
 [Guids]
   gEfiMemoryConfigDataGuid                      # ALWAYS_CONSUMED L"MemoryConfig"
+  gQuarkMemorySettingsGuid                      # ALWAYS_CONSUMED L"MemorySettings"
+  gQuarkMemoryEffectiveConfigGuid               # SOMETIMES_PRODUCED  Hob: GUID_EXTENSION
   gEfiAcpiVariableGuid                          # ALWAYS_CONSUMED L"AcpiGlobalVariab"
   gEfiMemoryTypeInformationGuid                 # ALWAYS_CONSUMED L"MemoryTypeInformation"
   gEfiMemoryConfigDataGuid                      # SOMETIMES_PRODUCED  Hob: GUID_EXTENSION

@@ -11,6 +11,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "MrcWrapper.h"
 #include <Ioh.h>
 #include "Platform.h"
+#include <Guid/MemorySettings.h>
 
 #include <Library/PlatformHelperLib.h>
 
@@ -30,6 +31,163 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 // Macro counting array elements
 #define COUNT(a)                 (sizeof(a)/sizeof(*a))
+
+STATIC_ASSERT (sizeof (PDAT_MRC_ITEM) == 40, "PDAT_MRC_ITEM must match PcdMrcParameters");
+STATIC_ASSERT (sizeof (QUARK_MEMORY_SETTINGS) == 24, "QUARK_MEMORY_SETTINGS must remain 8-byte aligned");
+
+typedef struct {
+  UINT8   Density;
+  UINT8   DramWidth;
+  UINT8   RankMask;
+  UINT8   DramSpeed;
+  UINT8   tCL;
+  UINT8   Reserved[3];
+  UINT32  tRAS;
+  UINT32  tWTR;
+  UINT32  tRRD;
+  UINT32  tFAW;
+} MRC_SETTINGS_CRC_INPUT;
+
+STATIC
+UINT32
+MrcSettingsCrc32 (
+  IN CONST MRC_PARAMS  *MrcData
+  )
+{
+  MRC_SETTINGS_CRC_INPUT  Input;
+  UINT32                  Crc;
+  UINTN                   Index;
+  UINTN                   BitIndex;
+  UINT8                   *Bytes;
+
+  ZeroMem (&Input, sizeof (Input));
+  Input.Density   = (UINT8)MrcData->params.DENSITY;
+  Input.DramWidth = MrcData->dram_width;
+  Input.RankMask  = (UINT8)MrcData->rank_enables;
+  Input.DramSpeed = MrcData->ddr_speed;
+  Input.tCL       = (UINT8)MrcData->params.tCL;
+  Input.tRAS      = MrcData->params.tRAS;
+  Input.tWTR      = MrcData->params.tWTR;
+  Input.tRRD      = MrcData->params.tRRD;
+  Input.tFAW      = MrcData->params.tFAW;
+
+  Crc   = 0xFFFFFFFF;
+  Bytes = (UINT8 *)&Input;
+  for (Index = 0; Index < sizeof (Input); Index++) {
+    Crc ^= Bytes[Index];
+    for (BitIndex = 0; BitIndex < 8; BitIndex++) {
+      Crc = (Crc >> 1) ^ ((Crc & 1) ? 0xEDB88320 : 0);
+    }
+  }
+
+  return ~Crc;
+}
+
+STATIC
+BOOLEAN
+MrcUserSettingsAreValid (
+  IN CONST QUARK_MEMORY_SETTINGS  *Settings,
+  IN CONST PDAT_MRC_ITEM          *BuildDefaults
+  )
+{
+  if ((Settings->Signature != QUARK_MEMORY_SETTINGS_SIGNATURE) ||
+      (Settings->Version != QUARK_MEMORY_SETTINGS_VERSION) ||
+      (Settings->DramWidth > 1) ||
+      ((Settings->RankMask != 1) && (Settings->RankMask != 3)) ||
+      (Settings->DramSpeed > 1) ||
+      ((Settings->DramSpeed == 1) && (BuildDefaults->DramSpeed != 1)) ||
+      (Settings->tCL < 5) || (Settings->tCL > 8) ||
+      (Settings->tRAS < 14) || (Settings->tRAS > 29) ||
+      (Settings->tWTR < 2) || (Settings->tWTR > 11) ||
+      (Settings->tRRD < 4) || (Settings->tRRD > 7) ||
+      (Settings->tFAW < 9) || (Settings->tFAW > 40)) {
+    return FALSE;
+  }
+
+  return TRUE;
+}
+
+STATIC
+VOID
+MrcApplyUserSettings (
+  IN EFI_PEI_READ_ONLY_VARIABLE2_PPI  *VariableServices,
+  IN BOOLEAN                          AllowSettings,
+  IN OUT MRC_PARAMS                   *MrcData
+  )
+{
+  EFI_STATUS             Status;
+  UINTN                  BufferSize;
+  QUARK_MEMORY_SETTINGS  Settings;
+  PDAT_MRC_ITEM          *BuildDefaults;
+
+  BuildDefaults = (PDAT_MRC_ITEM *)PcdGetPtr (PcdMrcParameters);
+
+  if (!AllowSettings) {
+    DEBUG ((EFI_D_WARN, "MemorySettings ignored for recovery or prior MRC failure.\n"));
+    return;
+  }
+
+  BufferSize = sizeof (Settings);
+  Status = VariableServices->GetVariable (
+                             VariableServices,
+                             QUARK_MEMORY_SETTINGS_NAME,
+                             &gQuarkMemorySettingsGuid,
+                             NULL,
+                             &BufferSize,
+                             &Settings
+                             );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_WARN, "MemorySettings unavailable (%r); keeping PCD density %u.\n",
+      Status, BuildDefaults->DramDensity));
+    return;
+  }
+
+  if (!MrcUserSettingsAreValid (&Settings, BuildDefaults)) {
+    DEBUG ((EFI_D_WARN, "MemorySettings invalid; keeping PCD density %u.\n",
+      BuildDefaults->DramDensity));
+    return;
+  }
+
+  MrcData->dram_width       = Settings.DramWidth;
+  MrcData->rank_enables     = Settings.RankMask;
+  MrcData->ddr_speed        = Settings.DramSpeed;
+  MrcData->params.tCL       = Settings.tCL;
+  MrcData->params.tRAS      = (UINT32)Settings.tRAS * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
+  MrcData->params.tWTR      = (UINT32)Settings.tWTR * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
+  MrcData->params.tRRD      = (UINT32)Settings.tRRD * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
+  MrcData->params.tFAW      = (UINT32)Settings.tFAW * ((MrcData->ddr_speed == 0) ? 2500 : 1875);
+  DEBUG ((EFI_D_INFO, "MemorySettings applied: build density=%d width=%d ranks=%d speed=%d\n",
+    MrcData->params.DENSITY, MrcData->dram_width, MrcData->rank_enables, MrcData->ddr_speed));
+}
+
+STATIC
+VOID
+MrcPublishEffectiveConfig (
+  IN CONST MRC_PARAMS  *MrcData
+  )
+{
+  QUARK_MEMORY_EFFECTIVE_CONFIG  EffectiveConfig;
+
+  ZeroMem (&EffectiveConfig, sizeof (EffectiveConfig));
+  EffectiveConfig.Signature = QUARK_MEMORY_EFFECTIVE_SIGNATURE;
+  EffectiveConfig.Version = QUARK_MEMORY_EFFECTIVE_VERSION;
+  EffectiveConfig.Density = (UINT8)MrcData->params.DENSITY;
+  EffectiveConfig.DramWidth = MrcData->dram_width;
+  EffectiveConfig.RankMask = (UINT8)MrcData->rank_enables;
+  EffectiveConfig.DramSpeed = MrcData->ddr_speed;
+  EffectiveConfig.tCL = (UINT8)MrcData->params.tCL;
+  EffectiveConfig.tRAS = MrcData->params.tRAS;
+  EffectiveConfig.tWTR = MrcData->params.tWTR;
+  EffectiveConfig.tRRD = MrcData->params.tRRD;
+  EffectiveConfig.tFAW = MrcData->params.tFAW;
+  EffectiveConfig.MemorySize = MrcData->mem_size;
+
+  BuildGuidDataHob (
+    &gQuarkMemoryEffectiveConfigGuid,
+    &EffectiveConfig,
+    sizeof (EffectiveConfig)
+    );
+}
 
 
 EFI_MEMORY_TYPE_INFORMATION mDefaultQncMemoryTypeInformation[] = {
@@ -223,6 +381,7 @@ MemoryInit (
   EFI_STATUS_CODE_VALUE                       ErrorCodeValue;
   PEI_QNC_MEMORY_INIT_PPI                     *QncMemoryInitPpi;
   UINT16                                      PmswAdr;
+  BOOLEAN                                     PreviousMrcFailed;
 
   ErrorCodeValue  = 0;
 
@@ -252,6 +411,9 @@ MemoryInit (
   //
   Status = PeiServicesGetBootMode (&BootMode);
   ASSERT_EFI_ERROR (Status);
+
+  PmswAdr = (UINT16)(LpcPciCfg32 (R_QNC_LPC_GPE0BLK) & 0xFFFF) + R_QNC_GPE0BLK_PMSW;
+  PreviousMrcFailed = (IoRead32 (PmswAdr) & B_QNC_GPE0BLK_PMSW_DRAM_INIT) != 0;
 
   //
   // Initialize Error type for reporting status code
@@ -291,13 +453,18 @@ MemoryInit (
   ASSERT_EFI_ERROR (Status);
   Status = MrcConfigureFromInfoHob (&MrcData);
   ASSERT_EFI_ERROR (Status);
+  MrcApplyUserSettings (
+    VariableServices,
+    (BOOLEAN)((BootMode != BOOT_IN_RECOVERY_MODE) && !PreviousMrcFailed),
+    &MrcData
+    );
   MrcUartConfig(&MrcData);
 
-  if (BootMode == BOOT_IN_RECOVERY_MODE) {
+  if ((BootMode == BOOT_IN_RECOVERY_MODE) || PreviousMrcFailed) {
     //
-    // Always do bmCold on recovery.
+    // Always do bmCold on recovery or after an incomplete MRC execution.
     //
-    DEBUG ((DEBUG_INFO, "MemoryInit:Force bmCold on Recovery\n"));
+    DEBUG ((DEBUG_INFO, "MemoryInit:Force bmCold (recovery or prior MRC failure)\n"));
     MrcData.boot_mode = bmCold;
   } else {
 
@@ -340,12 +507,6 @@ MemoryInit (
              );
   ASSERT_EFI_ERROR (Status);
 
-  PmswAdr = (UINT16)(LpcPciCfg32 (R_QNC_LPC_GPE0BLK) & 0xFFFF) + R_QNC_GPE0BLK_PMSW;
-  if( IoRead32 (PmswAdr) & B_QNC_GPE0BLK_PMSW_DRAM_INIT) {
-    // MRC did not complete last execution, force cold boot path
-    MrcData.boot_mode = bmCold;
-  }
-
   // Mark MRC pending
   IoOr32 (PmswAdr, (UINT32)B_QNC_GPE0BLK_PMSW_DRAM_INIT);
 
@@ -354,8 +515,10 @@ MemoryInit (
   //
   QncMemoryInitPpi->MrcStart (&MrcData);
 
-  // Mark MRC completed
+  // Mark MRC completed.
   IoAnd32 (PmswAdr, ~(UINT32)B_QNC_GPE0BLK_PMSW_DRAM_INIT);
+
+  MrcPublishEffectiveConfig (&MrcData);
 
 
   //
@@ -424,14 +587,20 @@ SaveConfig (
   IN MRC_PARAMS *MrcData
   )
 {
+  PLATFORM_VARIABLE_MEMORY_CONFIG_DATA  ConfigData;
+
+  ZeroMem (&ConfigData, sizeof (ConfigData));
+  CopyMem (&ConfigData.timings, &MrcData->timings, sizeof (MrcData->timings));
+  ConfigData.SettingsCrc32 = MrcSettingsCrc32 (MrcData);
+
   //
   // Build HOB data for Memory Config
   // HOB data size (stored in variable) is required to be multiple of 8 bytes
   //
   BuildGuidDataHob (
     &gEfiMemoryConfigDataGuid,
-    (VOID *) &MrcData->timings,
-    ((sizeof (MrcData->timings) + 0x7) & (~0x7))
+    &ConfigData,
+    sizeof (ConfigData)
     );
 
   DEBUG ((EFI_D_INFO, "IIO IoApicBase  = %x IoApicLimit=%x\n", IOAPIC_BASE, (IOAPIC_BASE + IOAPIC_SIZE - 1)));
@@ -462,7 +631,8 @@ LoadConfig (
   UINTN                                 BufferSize;
   PLATFORM_VARIABLE_MEMORY_CONFIG_DATA  VarData;
 
-  BufferSize = ((sizeof (VarData.timings) + 0x7) & (~0x7));  // HOB data size (stored in variable) is required to be multiple of 8bytes
+  BufferSize = sizeof (VarData);
+  ZeroMem (&VarData, sizeof (VarData));
 
   Status = VariableServices->GetVariable (
                                VariableServices,
@@ -473,6 +643,16 @@ LoadConfig (
                                &VarData.timings
                                );
   if (!EFI_ERROR (Status)) {
+    if (BufferSize != sizeof (VarData)) {
+      DEBUG ((EFI_D_WARN, "Memory training cache has an unexpected size.\n"));
+      return EFI_COMPROMISED_DATA;
+    }
+
+    if (VarData.SettingsCrc32 != MrcSettingsCrc32 (MrcData)) {
+      DEBUG ((EFI_D_WARN, "Memory training cache does not match active MRC settings.\n"));
+      return EFI_COMPROMISED_DATA;
+    }
+
     CopyMem (&MrcData->timings, &VarData.timings, sizeof(MrcData->timings));
   }
   return Status;
@@ -603,7 +783,7 @@ InstallEfiMemory (
           // ZeroMem() generates an ASSERT() if Buffer parameter is NULL.
           // Clear byte at 0 and start clear operation at address 1.
           //
-          *(UINT8 *)(0) = 0;
+          __asm__ __volatile__ ("movb $0, 0" ::: "memory");
           ZeroMem ((VOID *)1, (UINTN)MemoryMap[Index].RangeLength - 1);
         } else {
           ZeroMem (

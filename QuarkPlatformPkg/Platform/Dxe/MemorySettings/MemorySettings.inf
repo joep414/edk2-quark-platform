@@ -1,0 +1,54 @@
+## @file
+# Memory settings HII page and persistent variable initialization.
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = MemorySettings
+  FILE_GUID                      = 9A78C40B-89A0-43D8-A6B8-C5D60CF44211
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = MemorySettingsEntryPoint
+
+[Sources]
+  MemorySettings.c
+  MemorySettingsVfr.vfr
+  MemorySettingsStrings.uni
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  QuarkPlatformPkg/QuarkPlatformPkg.dec
+  QuarkSocPkg/QuarkSocPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  HiiLib
+  HobLib
+  MemoryAllocationLib
+  PcdLib
+  PrintLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiHiiServicesLib
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiDevicePathProtocolGuid      ## PRODUCES
+  gEfiHiiConfigAccessProtocolGuid ## PRODUCES
+
+[Guids]
+  gEfiHiiPlatformSetupFormsetGuid
+  gQuarkMemorySettingsGuid
+  gQuarkMemoryEffectiveConfigGuid
+
+[Pcd]
+  gEfiQuarkNcSocIdTokenSpaceGuid.PcdMrcParameters
+
+[Depex]
+  gEfiHiiConfigRoutingProtocolGuid AND
+  gEfiHiiDatabaseProtocolGuid AND
+  gEfiVariableArchProtocolGuid AND
+  gEfiVariableWriteArchProtocolGuid

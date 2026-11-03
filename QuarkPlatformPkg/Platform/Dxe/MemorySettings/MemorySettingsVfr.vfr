@@ -1,0 +1,111 @@
+#include <Uefi/UefiMultiPhase.h>
+#include <Guid/MemorySettings.h>
+#include <Guid/HiiPlatformSetupFormset.h>
+
+#define FORM_ID_MEMORY_SETTINGS  1
+#define QUESTION_LOAD_DEFAULTS   0x10FF
+
+formset
+  guid      = QUARK_MEMORY_SETTINGS_GUID,
+  title     = STRING_TOKEN(STR_MEMORY_SETTINGS_TITLE),
+  help      = STRING_TOKEN(STR_MEMORY_SETTINGS_TITLE),
+  classguid = EFI_HII_PLATFORM_SETUP_FORMSET_GUID,
+
+  efivarstore QUARK_MEMORY_SETTINGS,
+    attribute = EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+    name      = MemorySettings,
+    guid      = QUARK_MEMORY_SETTINGS_GUID;
+
+  form formid = FORM_ID_MEMORY_SETTINGS,
+    title = STRING_TOKEN(STR_MEMORY_SETTINGS_TITLE);
+
+    text
+      help = STRING_TOKEN(STR_ACTIVE_CONFIG),
+      text = STRING_TOKEN(STR_ACTIVE_CONFIG);
+
+    oneof varid = MemorySettings.DramWidth,
+      prompt = STRING_TOKEN(STR_DRAM_WIDTH),
+      help = STRING_TOKEN(STR_DRAM_WIDTH_HELP),
+      flags = RESET_REQUIRED,
+      option text = STRING_TOKEN(STR_WIDTH_X8), value = 0, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_WIDTH_X16), value = 1, flags = 0;
+    endoneof;
+
+    oneof varid = MemorySettings.RankMask,
+      prompt = STRING_TOKEN(STR_RANKS),
+      help = STRING_TOKEN(STR_RANKS_HELP),
+      flags = RESET_REQUIRED,
+      option text = STRING_TOKEN(STR_RANK_SINGLE), value = 1, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_RANK_DUAL), value = 3, flags = 0;
+    endoneof;
+
+    oneof varid = MemorySettings.DramSpeed,
+      prompt = STRING_TOKEN(STR_DRAM_SPEED),
+      help = STRING_TOKEN(STR_DRAM_SPEED_HELP),
+      flags = RESET_REQUIRED,
+      option text = STRING_TOKEN(STR_SPEED_800), value = 0, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_SPEED_1066), value = 1, flags = 0;
+    endoneof;
+
+    numeric varid = MemorySettings.tCL,
+      prompt = STRING_TOKEN(STR_TCL),
+      help = STRING_TOKEN(STR_TCL_HELP),
+      flags = RESET_REQUIRED,
+      minimum = 5,
+      maximum = 8,
+      step = 1,
+      default = 6,
+    endnumeric;
+
+    numeric varid = MemorySettings.tRAS,
+      prompt = STRING_TOKEN(STR_TRAS),
+      help = STRING_TOKEN(STR_TRAS_HELP),
+      flags = RESET_REQUIRED,
+      minimum = 14,
+      maximum = 29,
+      step = 1,
+      default = 20,
+    endnumeric;
+
+    numeric varid = MemorySettings.tWTR,
+      prompt = STRING_TOKEN(STR_TWTR),
+      help = STRING_TOKEN(STR_TWTR_HELP),
+      flags = RESET_REQUIRED,
+      minimum = 2,
+      maximum = 11,
+      step = 1,
+      default = 4,
+    endnumeric;
+
+    numeric varid = MemorySettings.tRRD,
+      prompt = STRING_TOKEN(STR_TRRD),
+      help = STRING_TOKEN(STR_TRRD_HELP),
+      flags = RESET_REQUIRED,
+      minimum = 4,
+      maximum = 7,
+      step = 1,
+      default = 4,
+    endnumeric;
+
+    numeric varid = MemorySettings.tFAW,
+      prompt = STRING_TOKEN(STR_TFAW),
+      help = STRING_TOKEN(STR_TFAW_HELP),
+      flags = RESET_REQUIRED,
+      minimum = 9,
+      maximum = 40,
+      step = 1,
+      default = 28,
+    endnumeric;
+
+    text
+      help = STRING_TOKEN(STR_LOAD_DEFAULTS),
+      text = STRING_TOKEN(STR_LOAD_DEFAULTS),
+      flags = INTERACTIVE,
+      key = QUESTION_LOAD_DEFAULTS;
+
+    text
+      help = STRING_TOKEN(STR_REBOOT_WARNING),
+      text = STRING_TOKEN(STR_REBOOT_WARNING);
+
+  endform;
+endformset;

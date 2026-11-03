@@ -109,6 +109,8 @@
   gQuarkPlatformTokenSpaceGuid.PcdFlashFvDefaultMainSize|0x000D0000|UINT32|0x20000023
 
   gQuarkPlatformTokenSpaceGuid.PcdMemorySize|0x80000000|UINT32|0x20000032
+  # DEPRECATED: ECC scrubbing is defeatured on X1000 (Spec Update 329677, Spec Change 1).
+  # No longer consumed by any module; left only so existing .dsc overrides still parse.
   # ECC scrub interval in miliseconds 1..255 (0 works as feature disable)
   gQuarkPlatformTokenSpaceGuid.PcdEccScrubInterval|0x00|UINT8|0x20000037
   # Number of 32B blocks read for ECC scrub 2..16

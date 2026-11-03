@@ -155,41 +155,6 @@ MrcConfigureFromInfoHob (
   return EFI_SUCCESS;
 }
 
-/**
-
-  Configure ECC scrub
-
-  @param MrcData - MRC configuration
-
-**/
-VOID
-EccScrubSetup(
-  const MRC_PARAMS *MrcData
-  )
-{
-  UINT32 BgnAdr = 0;
-  UINT32 EndAdr = MrcData->mem_size;
-  UINT32 BlkSize = PcdGet8(PcdEccScrubBlkSize) & SCRUB_CFG_BLOCKSIZE_MASK;
-  UINT32 Interval = PcdGet8(PcdEccScrubInterval) & SCRUB_CFG_INTERVAL_MASK;
-
-  if( MrcData->ecc_enables == 0 || MrcData->boot_mode == bmS3 || Interval == 0) {
-    // No scrub configuration needed if ECC not enabled
-    // On S3 resume reconfiguration is done as part of resume
-    // script, see SNCS3Save.c ==> SaveRuntimeScriptTable()
-    // Also if PCD disables scrub, then we do nothing.
-    return;
-  }
-
-  QNCPortWrite (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_ECC_SCRUB_END_MEM_REG, EndAdr);
-  QNCPortWrite (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_ECC_SCRUB_START_MEM_REG, BgnAdr);
-  QNCPortWrite (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_ECC_SCRUB_NEXT_READ_REG, BgnAdr);
-  QNCPortWrite (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_ECC_SCRUB_CONFIG_REG,
-    Interval << SCRUB_CFG_INTERVAL_SHIFT |
-    BlkSize << SCRUB_CFG_BLOCKSIZE_SHIFT);
-
-  McD0PciCfg32 (QNC_ACCESS_PORT_MCR) = SCRUB_RESUME_MSG();
-}
-
 /** Post InstallS3Memory / InstallEfiMemory tasks given MrcData context.
 
   @param[in]       MrcData  MRC configuration.
@@ -232,7 +197,6 @@ PostInstallMemory (
 
     RmuMainRelocation (RmuMainDestBaseAddress, (UINT32) RmuMainSrcBaseAddress, RmuMainSize);
     QNCSendOpcodeDramReady (RmuMainDestBaseAddress);
-    EccScrubSetup (MrcData);
   }
 }
 

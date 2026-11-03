@@ -978,23 +978,10 @@ SaveRuntimeScriptTable (
     Index += 2;
   }
 
-  // Check if ECC scrub enabled and need re-enabling on resume
-  // All scrub related configuration registers are saved on suspend
-  // as part of QNCS3SaveExtReg configuration table script.
-  // The code below extends the S3 resume script with scrub reactivation
-  // message (if needed only)
-  Data32 = QNCPortRead (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_ECC_SCRUB_CONFIG_REG);
-  if( 0 != (Data32 & SCRUB_CFG_ACTIVE)) {
-
-      Data32 = SCRUB_RESUME_MSG();
-
-      S3BootScriptSavePciCfgWrite (
-        S3BootScriptWidthUint32,
-        PCILIB_TO_COMMON_ADDRESS (PCI_LIB_ADDRESS(0, 0, 0, QNC_ACCESS_PORT_MCR)),
-        1,
-        &Data32
-       );
-  }
+  //
+  // ECC scrubbing is defeatured on X1000 (Spec Update 329677, Spec Change 1),
+  // so no scrub re-activation message is added to the S3 resume script.
+  //
 
   //
   // Save I/O ports to S3 script table

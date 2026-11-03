@@ -90,6 +90,15 @@ PeiQNCPreMemInit (
   RegValue = QNCPortRead (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_RMU_REG_OPTIONS_1);
   RegValue |= OPTIONS_1_DMA_DISABLE;
   QNCPortWrite (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_RMU_REG_OPTIONS_1, RegValue);
+
+  //
+  // Read back: DMA_DISABLE is write-once until reset (Spec Update 329677, Spec Change 3).
+  // This runs on every boot path including S3 resume, since PEI re-executes.
+  //
+  RegValue = QNCPortRead (QUARK_NC_RMU_SB_PORT_ID, QUARK_NC_RMU_REG_OPTIONS_1);
+  if ((RegValue & OPTIONS_1_DMA_DISABLE) == 0) {
+    DEBUG ((EFI_D_ERROR, "QNC: RMU DMA_DISABLE did not latch (OPTIONS_1=0x%08x)\n", RegValue));
+  }
 }
 
 /**

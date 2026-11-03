@@ -143,8 +143,6 @@
   gQuarkPlatformTokenSpaceGuid.PcdEsramStage1Base
   gQuarkPlatformTokenSpaceGuid.PcdFlashAreaSize
   gQuarkPlatformTokenSpaceGuid.PcdFlashAreaBaseAddress
-  gQuarkPlatformTokenSpaceGuid.PcdEccScrubBlkSize
-  gQuarkPlatformTokenSpaceGuid.PcdEccScrubInterval
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableBase
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableSize
   gQuarkPlatformTokenSpaceGuid.PcdFlashQNCMicrocodeSize

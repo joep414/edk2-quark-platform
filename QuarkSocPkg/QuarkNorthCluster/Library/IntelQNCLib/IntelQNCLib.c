@@ -166,7 +166,15 @@ QNCCheckS3AndClearState (
   IoWrite16 (PcdGet16 (PcdPm1blkIoBaseAddress) + R_QNC_PM1BLK_PM1E, 0);
   IoWrite32 ((UINT16)(LpcPciCfg32 (R_QNC_LPC_GPE0BLK) & 0xFFFF) + R_QNC_GPE0BLK_GPE0E, 0);
 
-  if ((Pm1Sts & B_QNC_PM1BLK_PM1S_WAKE) != 0 && (Pm1Cnt & B_QNC_PM1BLK_PM1C_SLPTP) == V_S3) {
+  //
+  // SLP_TYP == S3 is what identifies a wake from S3. PM1S.WAKE is NOT required:
+  // per the X1000 datasheet it is only set when an *enabled* wake event occurs
+  // (RTC, GPE0 GPIO/EGPE, PCIe). The power button and reset button wake the SoC
+  // directly (datasheet Table 68) and leave PM1S.WAKE clear, which previously made
+  // a button wake fall through to a full boot. SLP_TYP is cleared below once
+  // consumed, and a cold boot / power loss resets PM1C, so it cannot go stale.
+  //
+  if ((Pm1Cnt & B_QNC_PM1BLK_PM1C_SLPTP) == V_S3) {
 
     //
     // Detect the actual WAKE event

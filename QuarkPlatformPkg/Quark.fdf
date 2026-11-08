@@ -495,6 +495,7 @@ INF  QuarkPlatformPkg/Platform/Dxe/Setup/DxePlatform.inf
 #
 INF  QuarkPlatformPkg/Platform/Dxe/SaveMemoryConfig/SaveMemoryConfig.inf
 INF  QuarkPlatformPkg/Platform/Dxe/MemorySettings/MemorySettings.inf
+INF  QuarkPlatformPkg/Platform/Dxe/RtcBatteryGuard/RtcBatteryGuard.inf
 INF  MdeModulePkg/Universal/Acpi/S3SaveStateDxe/S3SaveStateDxe.inf
 INF  MdeModulePkg/Universal/Acpi/BootScriptExecutorDxe/BootScriptExecutorDxe.inf
 INF  MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf

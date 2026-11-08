@@ -1,0 +1,39 @@
+## @file
+# Detects RTC battery loss (RTCRST_N) using a signature in battery-backed CMOS
+# RAM, because the RTC valid-time bit is always set on X1000 (Spec Update
+# 329677, Erratum 22), and publishes whether the RTC time can be trusted.
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = RtcBatteryGuard
+  FILE_GUID                      = 6F2C9B14-3A7D-4E58-B1C0-2D84A9E7F653
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = RtcBatteryGuardEntryPoint
+
+[Sources]
+  RtcBatteryGuard.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  QuarkPlatformPkg/QuarkPlatformPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gQuarkRtcGuardGuid
+  gEfiEventReadyToBootGuid
+
+[Depex]
+  gEfiRealTimeClockArchProtocolGuid AND
+  gEfiVariableArchProtocolGuid AND
+  gEfiVariableWriteArchProtocolGuid

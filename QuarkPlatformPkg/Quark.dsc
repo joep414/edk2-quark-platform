@@ -844,6 +844,7 @@
   QuarkPlatformPkg/Acpi/AcpiTables/AcpiTables.inf
   QuarkPlatformPkg/Platform/Dxe/SaveMemoryConfig/SaveMemoryConfig.inf
   QuarkPlatformPkg/Platform/Dxe/MemorySettings/MemorySettings.inf
+  QuarkPlatformPkg/Platform/Dxe/RtcBatteryGuard/RtcBatteryGuard.inf
   MdeModulePkg/Universal/Acpi/S3SaveStateDxe/S3SaveStateDxe.inf
   MdeModulePkg/Universal/Acpi/BootScriptExecutorDxe/BootScriptExecutorDxe.inf {
     <LibraryClasses>

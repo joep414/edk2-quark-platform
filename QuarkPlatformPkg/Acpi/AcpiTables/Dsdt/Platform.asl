@@ -247,7 +247,7 @@ DefinitionBlock (
         // Get ready for S3 sleep
         if (Lequal(Arg0,3))
         {
-                Store(0xffffffff,SMIS)     // clear SMI status
+                Store(0x0003871F,SMIS)     // clear SMI status (never write BRLS bit 30 or EOS bit 31)
                 Store(SMIE, Local0)        // SMI Enable
                 Or(Local0,0x4,SMIE)        // Generate SMI on sleep
         }

@@ -32,6 +32,7 @@
   Hpet/Hpet.aslc
   Mcfg/Mcfg.aslc
   Dbgp/Dbgp.aslc
+  Dbg2/Dbg2.aslc
   Dsdt/Platform.asl
   CpuPm/CpuPm.asl
   Cpu0Cst/Cpu0Cst.asl

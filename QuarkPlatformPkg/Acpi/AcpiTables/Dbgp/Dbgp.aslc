@@ -33,7 +33,7 @@ EFI_ACPI_DEBUG_PORT_DESCRIPTION_TABLE Dbgp = {
   //
   {
     EFI_ACPI_2_0_SYSTEM_MEMORY,  // AddressSpaceId
-    8,                           // RegisterBitWidth (only 8 bits valid)
+    32,                          // RegisterBitWidth (32-bit register stride)
     0,                           // RegisterBitOffset
     3,                           // AccessSize = DWORD (32-bit access)
     0x000000009412B000           // Address

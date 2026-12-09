@@ -233,6 +233,9 @@ PlatformFlashLockPolicy (
 {
   EFI_STATUS                        Status;
   UINT64                            CpuAddressNvStorage;
+  UINT64                            CpuAddressNvStorageEnd;
+  UINT64                            RegionBase;
+  UINT64                            RegionEnd;
   UINT64                            CpuAddressFlashDevice;
   UINT64                            SpiAddress;
   EFI_BOOT_MODE                     BootMode;
@@ -256,7 +259,27 @@ PlatformFlashLockPolicy (
     //
     // Lock regions
     //
-    CpuAddressNvStorage = (UINT64) PcdGet32 (PcdFlashNvStorageVariableBase);
+    //
+    // The SMI writable flash storage area is the variable store plus the FTW
+    // working block and FTW spare block. All three must stay writable: normal
+    // variable writes only append to the variable store, but reclaim (once the
+    // store fills up) and every fault tolerant write go through the FTW working
+    // and spare blocks. If those are write protected, reclaim fails part way and
+    // the variable store is lost (boot options disappear) and capsule updates
+    // can no longer save their state.
+    //
+    CpuAddressNvStorage    = (UINT64) PcdGet32 (PcdFlashNvStorageVariableBase);
+    CpuAddressNvStorageEnd = CpuAddressNvStorage + (UINT64) PcdGet32 (PcdFlashNvStorageVariableSize);
+
+    RegionBase = (UINT64) PcdGet32 (PcdFlashNvStorageFtwWorkingBase);
+    RegionEnd  = RegionBase + (UINT64) PcdGet32 (PcdFlashNvStorageFtwWorkingSize);
+    CpuAddressNvStorage    = MIN (CpuAddressNvStorage, RegionBase);
+    CpuAddressNvStorageEnd = MAX (CpuAddressNvStorageEnd, RegionEnd);
+
+    RegionBase = (UINT64) PcdGet32 (PcdFlashNvStorageFtwSpareBase);
+    RegionEnd  = RegionBase + (UINT64) PcdGet32 (PcdFlashNvStorageFtwSpareSize);
+    CpuAddressNvStorage    = MIN (CpuAddressNvStorage, RegionBase);
+    CpuAddressNvStorageEnd = MAX (CpuAddressNvStorageEnd, RegionEnd);
 
     //
     // Lock from start of flash device up to Smi writable flash storage areas.
@@ -279,8 +302,7 @@ PlatformFlashLockPolicy (
     //
     // Move Spi Address to after Smi writable flash storage areas.
     //
-    SpiAddress = CpuAddressNvStorage - CpuAddressFlashDevice;
-    SpiAddress += ((UINT64) PcdGet32 (PcdFlashNvStorageVariableSize));
+    SpiAddress = CpuAddressNvStorageEnd - CpuAddressFlashDevice;
 
     //
     // Lock from end of OEM area to end of flash part.

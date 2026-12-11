@@ -2,7 +2,7 @@
 set -e
 
 # --- Default values ---
-CSM_ENABLED=FALSE
+CSM_ENABLED=TRUE
 BUILD_TYPE="RELEASE"
 RAM_SIZE=1
 
@@ -13,8 +13,8 @@ while [[ $# -gt 0 ]]; do
             BUILD_TYPE="$2"
             shift 2
             ;;
-        -c|--csm)
-            CSM_ENABLED=TRUE
+        --no-csm)
+            CSM_ENABLED=FALSE
             shift
             ;;
         -r|--ram-size)

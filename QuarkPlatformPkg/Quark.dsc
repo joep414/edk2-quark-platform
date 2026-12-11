@@ -28,7 +28,7 @@
   #
   # Platform On/Off features are defined here
   #
-  DEFINE CSM_ENABLE           = FALSE
+  DEFINE CSM_ENABLE           = TRUE
   DEFINE FAST_BOOT            = FALSE
   DEFINE SECURE_BOOT_ENABLE   = FALSE
   DEFINE MEASURED_BOOT_ENABLE = FALSE
@@ -768,6 +768,10 @@
       NULL|SecurityPkg/Library/DxeImageVerificationLib/DxeImageVerificationLib.inf
 !endif
      NULL|SecurityPkg/Library/DxeImageAuthenticationStatusLib/DxeImageAuthenticationStatusLib.inf
+!if $(CSM_ENABLE)
+     # CSM Settings "Video option ROM" policy (GOP vs legacy VBIOS)
+     NULL|QuarkPlatformPkg/Library/DenyOptionRomEfiImageLib/DenyOptionRomEfiImageLib.inf
+!endif
  }
   UefiCpuPkg/CpuDxe/CpuDxe.inf
   UefiCpuPkg/CpuS3DataDxe/CpuS3DataDxe.inf
@@ -786,10 +790,6 @@
       NULL|MdeModulePkg/Library/VarCheckHiiLib/VarCheckHiiLib.inf
       NULL|MdeModulePkg/Library/VarCheckPcdLib/VarCheckPcdLib.inf
   }
-!if $(CSM_ENABLE)
-     # CSM Settings "Video option ROM" policy (GOP vs legacy VBIOS)
-     NULL|QuarkPlatformPkg/Library/DenyOptionRomEfiImageLib/DenyOptionRomEfiImageLib.inf
-!endif
 
   MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
   MdeModulePkg/Universal/MonotonicCounterRuntimeDxe/MonotonicCounterRuntimeDxe.inf
@@ -935,6 +935,7 @@
   }
   QuarkPlatformPkg/Csm/LegacyBiosDxe/LegacyBiosDxe.inf
   QuarkPlatformPkg/Csm/Csm16/Csm16.inf
+  QuarkPlatformPkg/Platform/Dxe/CsmSettings/CsmSettings.inf
 !endif
 
   #
@@ -953,7 +954,6 @@
   }
   MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf {
     <LibraryClasses>
-  QuarkPlatformPkg/Platform/Dxe/CsmSettings/CsmSettings.inf
       PcdLib|MdePkg/Library/DxePcdLib/DxePcdLib.inf
   }
   MdeModulePkg/Universal/Console/GraphicsOutputDxe/GraphicsOutputDxe.inf

@@ -277,6 +277,7 @@
   PlatformSecLib|QuarkPlatformPkg/Library/PlatformSecLib/PlatformSecLib.inf
   PlatformPcieHelperLib|QuarkPlatformPkg/Library/PlatformPcieHelperLib/PlatformPcieHelperLib.inf
   PlatformHelperLib|QuarkPlatformPkg/Library/PlatformHelperLib/DxePlatformHelperLib.inf
+  CsmVideoPolicyLib|QuarkPlatformPkg/Library/CsmVideoPolicyLib/CsmVideoPolicyLib.inf
 
 !if $(CAPSULE_ENABLE)
   CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleLib.inf
@@ -767,6 +768,10 @@
       NULL|MdeModulePkg/Library/VarCheckHiiLib/VarCheckHiiLib.inf
       NULL|MdeModulePkg/Library/VarCheckPcdLib/VarCheckPcdLib.inf
   }
+!if $(CSM_ENABLE)
+     # CSM Settings "Video option ROM" policy (GOP vs legacy VBIOS)
+     NULL|QuarkPlatformPkg/Library/DenyOptionRomEfiImageLib/DenyOptionRomEfiImageLib.inf
+!endif
 
   MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
   MdeModulePkg/Universal/MonotonicCounterRuntimeDxe/MonotonicCounterRuntimeDxe.inf
@@ -930,6 +935,7 @@
   }
   MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf {
     <LibraryClasses>
+  QuarkPlatformPkg/Platform/Dxe/CsmSettings/CsmSettings.inf
       PcdLib|MdePkg/Library/DxePcdLib/DxePcdLib.inf
   }
   MdeModulePkg/Universal/Console/GraphicsOutputDxe/GraphicsOutputDxe.inf

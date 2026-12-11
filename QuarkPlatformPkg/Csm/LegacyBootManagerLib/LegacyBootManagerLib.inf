@@ -43,6 +43,7 @@
   PrintLib
   PerformanceLib
   UefiBootManagerLib
+  CsmVideoPolicyLib
 
 [Guids]
   gEfiGlobalVariableGuid                        ## SOMETIMES_PRODUCES ## Variable:L"Boot####" (Boot option variable)

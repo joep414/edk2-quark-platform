@@ -1963,9 +1963,10 @@ LegacyBmBoot (
   EFI_LEGACY_BIOS_PROTOCOL  *LegacyBios;
 
   Status = gBS->LocateProtocol (&gEfiLegacyBiosProtocolGuid, NULL, (VOID **)&LegacyBios);
-  if (EFI_ERROR (Status)) {
+  if (EFI_ERROR (Status) || !CsmVideoLegacyBootEnabled ()) {
     //
-    // If no LegacyBios protocol we do not support legacy boot
+    // If no LegacyBios protocol, or the CSM is only loaded for VBIOS video
+    // (legacy boot disabled in setup), we do not support legacy boot
     //
     BootOption->Status = EFI_UNSUPPORTED;
     return;
@@ -2122,7 +2123,7 @@ LegacyBmRefreshAllBootOption (
   UINTN                         ExistingBootOptionCount;
 
   Status = gBS->LocateProtocol (&gEfiLegacyBiosProtocolGuid, NULL, (VOID **)&LegacyBios);
-  if (EFI_ERROR (Status)) {
+  if (EFI_ERROR (Status) || !CsmVideoLegacyBootEnabled ()) {
     LegacyBmDeleteAllBootOptions ();
     return;
   }

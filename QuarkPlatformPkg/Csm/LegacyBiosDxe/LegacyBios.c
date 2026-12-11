@@ -864,6 +864,20 @@ LegacyBiosInstall (
     FreePool (SecureBoot);
   }
 
+  //
+  // Legacy boot can be turned off in setup (CSM Settings page). The CSM is
+  // still installed when a video card has to be driven by its VBIOS; the
+  // legacy boot manager then offers no legacy boot options.
+  //
+  if (!CsmVideoLegacyBootEnabled ()) {
+    if (!CsmVideoAnyDisplayNeedsVbios ()) {
+      DEBUG ((DEBUG_INFO, "LegacyBios: legacy boot disabled and no VBIOS needed, not installing\n"));
+      return EFI_UNSUPPORTED;
+    }
+
+    DEBUG ((DEBUG_INFO, "LegacyBios: legacy boot disabled, installing for VBIOS video only\n"));
+  }
+
   Private = &mPrivateData;
   ZeroMem (Private, sizeof (LEGACY_BIOS_INSTANCE));
 

@@ -64,6 +64,7 @@
   PcdLib
   ReportStatusCodeLib
   DebugAgentLib
+  CsmVideoPolicyLib
 
 [LibraryClasses.IA32]
   IoLib

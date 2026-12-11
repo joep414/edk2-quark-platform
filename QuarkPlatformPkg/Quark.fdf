@@ -551,6 +551,7 @@ INF  MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
 INF  QuarkPlatformPkg/Csm/BiosThunk/VideoDxe/VideoDxe.inf
 INF  QuarkPlatformPkg/Csm/LegacyBiosDxe/LegacyBiosDxe.inf
 INF  RuleOverride=CSM QuarkPlatformPkg/Csm/Csm16/Csm16.inf
+INF  QuarkPlatformPkg/Platform/Dxe/CsmSettings/CsmSettings.inf
 !endif
 !endif
 

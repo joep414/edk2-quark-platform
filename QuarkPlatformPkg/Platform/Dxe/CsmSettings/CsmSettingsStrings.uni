@@ -1,0 +1,13 @@
+#langdef en-US "English"
+
+#string STR_CSM_SETTINGS_TITLE  #language en-US "CSM Settings"
+#string STR_CSM_SETTINGS_HELP   #language en-US "Compatibility Support Module (legacy BIOS) options."
+#string STR_CSM_ENABLE          #language en-US "Legacy boot (CSM)"
+#string STR_CSM_ENABLE_HELP     #language en-US "Enabled: legacy BIOS boot options are offered. Disabled: UEFI boot only; the CSM still loads if the video card needs its VBIOS."
+#string STR_ENABLED             #language en-US "Enabled"
+#string STR_DISABLED            #language en-US "Disabled"
+#string STR_VIDEO_ROM           #language en-US "Video option ROM"
+#string STR_VIDEO_ROM_HELP      #language en-US "Auto: use the card's UEFI GOP; fall back to its legacy VBIOS if the ROM has no GOP, or the GOP fails, hangs or shows no mode. UEFI GOP: never fall back. Legacy VBIOS: never load the GOP."
+#string STR_VIDEO_ROM_AUTO      #language en-US "Auto (GOP, VBIOS fallback)"
+#string STR_VIDEO_ROM_VBIOS     #language en-US "Legacy VBIOS"
+#string STR_VIDEO_ROM_GOP       #language en-US "UEFI GOP"

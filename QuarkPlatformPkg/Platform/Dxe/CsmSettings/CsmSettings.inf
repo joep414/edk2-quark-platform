@@ -1,0 +1,47 @@
+## @file
+# CSM settings HII page (Device Manager) and persistent variable initialization.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CsmSettings
+  FILE_GUID                      = 08A8846E-DA54-42D4-9603-09E52D7A42A6
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = CsmSettingsEntryPoint
+
+[Sources]
+  CsmSettings.c
+  CsmSettingsVfr.vfr
+  CsmSettingsStrings.uni
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  QuarkPlatformPkg/QuarkPlatformPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  HiiLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiHiiServicesLib
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiDevicePathProtocolGuid      ## PRODUCES
+  gEfiHiiConfigAccessProtocolGuid ## PRODUCES
+
+[Guids]
+  gEfiHiiPlatformSetupFormsetGuid
+  gQuarkCsmSettingsGuid
+
+[Depex]
+  gEfiHiiConfigRoutingProtocolGuid AND
+  gEfiHiiDatabaseProtocolGuid AND
+  gEfiVariableArchProtocolGuid AND
+  gEfiVariableWriteArchProtocolGuid

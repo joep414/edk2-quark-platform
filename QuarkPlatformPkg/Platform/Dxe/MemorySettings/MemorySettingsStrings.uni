@@ -2,10 +2,6 @@
 
 #string STR_MEMORY_SETTINGS_TITLE #language en-US "Memory Settings"
 #string STR_ACTIVE_CONFIG          #language en-US "Active configuration: unavailable"
-#string STR_DRAM_SPEED             #language en-US "DRAM speed"
-#string STR_DRAM_SPEED_HELP        #language en-US "1066 is available only on supported 533 MHz SKUs."
-#string STR_SPEED_800              #language en-US "DDR-800"
-#string STR_SPEED_1066             #language en-US "DDR-1066"
 #string STR_TCL                    #language en-US "CL-tRCD-tRP (clocks)"
 #string STR_TCL_HELP               #language en-US "The MRC uses the CAS latency value for CL, tRCD, and tRP."
 #string STR_TRAS                   #language en-US "tRAS (clocks)"
@@ -17,7 +13,6 @@
 #string STR_TFAW                   #language en-US "tFAW (clocks)"
 #string STR_TFAW_HELP              #language en-US "Four-activate window in DRAM clocks."
 #string STR_LOAD_DEFAULTS          #language en-US "Load build defaults"
-#string STR_REBOOT_WARNING         #language en-US "Changes apply after reboot; memory may retrain."
 #string STR_CLK_4   #language en-US "4 clocks"
 #string STR_CLK_5   #language en-US "5 clocks"
 #string STR_CLK_6   #language en-US "6 clocks"

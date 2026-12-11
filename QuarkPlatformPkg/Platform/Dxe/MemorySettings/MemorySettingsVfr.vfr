@@ -23,14 +23,6 @@ formset
       help = STRING_TOKEN(STR_ACTIVE_CONFIG),
       text = STRING_TOKEN(STR_ACTIVE_CONFIG);
 
-    oneof varid = MemorySettings.DramSpeed,
-      prompt = STRING_TOKEN(STR_DRAM_SPEED),
-      help = STRING_TOKEN(STR_DRAM_SPEED_HELP),
-      flags = RESET_REQUIRED,
-      option text = STRING_TOKEN(STR_SPEED_800), value = 0, flags = DEFAULT;
-      option text = STRING_TOKEN(STR_SPEED_1066), value = 1, flags = 0;
-    endoneof;
-
     oneof varid = MemorySettings.tCL,
       prompt = STRING_TOKEN(STR_TCL),
       help = STRING_TOKEN(STR_TCL_HELP),
@@ -90,10 +82,5 @@ formset
       text = STRING_TOKEN(STR_LOAD_DEFAULTS),
       flags = INTERACTIVE,
       key = QUESTION_LOAD_DEFAULTS;
-
-    text
-      help = STRING_TOKEN(STR_REBOOT_WARNING),
-      text = STRING_TOKEN(STR_REBOOT_WARNING);
-
   endform;
 endformset;

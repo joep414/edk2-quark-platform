@@ -8,7 +8,7 @@ This repository is a hobby project to continue supporting the Intel Quark EDK2 f
 
 The build process includes:
 
-1. Optional SeaBIOS CSM build  
+1. SeaBIOS CSM build (on by default, `--no-csm` to skip)  
 2. Building EDK2 BaseTools  
 3. Building the Quark EDK2 firmware with configurable parameters  
 
@@ -31,7 +31,7 @@ Ensure that you follow the proper preperations for setting up the submodules.
 
 The build script accepts several arguments to control the firmware build.
 
-### Basic build (RELEASE, no CSM, RAM_SIZE=1) 
+### Basic build (RELEASE, CSM enabled, RAM_SIZE=1) 
 
 `./build.sh`
 
@@ -39,9 +39,11 @@ The build script accepts several arguments to control the firmware build.
 
 `./build.sh --build-type DEBUG`
 
-### Enable SeaBIOS CSM
+### Disable the SeaBIOS CSM
 
-`./build.sh --csm`
+The CSM is built in by default. To build without it:
+
+`./build.sh --no-csm`
 
 ### Set RAM size
 
@@ -56,6 +58,27 @@ Typical values for Galileo based boards, values modify the ram chip density conf
 | 3 | 1 GB |
 
 `./build.sh --ram-size 2`
+
+## Setup pages
+
+Press `ESC` or `F2` during boot to enter Setup. The firmware adds these pages:
+
+### Memory Settings
+
+Shows the active memory configuration and lets you pick CAS latency (CL-tRCD-tRP), tRAS, tWTR, tRRD and tFAW from lists of realistic values. DRAM speed follows the build default. Changes apply after a reboot, when the memory controller retrains. The firmware validates the values before the MRC uses them. `Load build defaults` restores the values the firmware was built with.
+
+### CSM Settings
+
+Only present in builds with the CSM.
+
+- **Video option ROM**: `Auto`, `UEFI GOP` or `Legacy VBIOS`. With `Auto` (GOP, VBIOS fallback), the card's UEFI GOP driver is tried first. If it gives no usable display, the card is remembered as bad, the system resets once, and the legacy VBIOS runs through the CSM instead.
+- **Legacy boot (CSM)**: turns legacy (BIOS) boot options on or off. The CSM still loads when a video card needs its VBIOS.
+
+## Display
+
+- POST, the logo, the Shell and OS handoff run at the display's native resolution, read from its EDID. Without an EDID the highest GOP mode is used.
+- The text console stays 80 x 25 and is centred, so serial consoles keep the same size.
+- Setup and the boot menu use 800 x 600, which the monitor scales to full screen.
 
 ## Output
 

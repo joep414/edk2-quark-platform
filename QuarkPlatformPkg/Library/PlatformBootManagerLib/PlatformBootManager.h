@@ -72,4 +72,37 @@ MemoryTest (
   IN EXTENDMEM_COVERAGE_LEVEL Level
   );
 
+/**
+  Fall back to a video card's legacy VBIOS when its UEFI GOP is unusable.
+**/
+VOID
+PlatformVideoFallback (
+  VOID
+  );
+
+/**
+  Get the handle of the first VGA-class PCI controller.
+**/
+EFI_HANDLE
+EFIAPI
+GetGraphicsController (
+  );
+
+/**
+  Register for GOP and EDID installs, to set the boot video PCDs to the
+  native mode before GraphicsConsoleDxe starts on the GOP.
+**/
+VOID
+PlatformRegisterNativeResolutionNotify (
+  VOID
+  );
+
+/**
+  Make sure the console GOP is in the boot video mode.
+**/
+VOID
+PlatformSetNativeResolution (
+  VOID
+  );
+
 #endif // _PLATFORM_BOOT_MANAGER_H

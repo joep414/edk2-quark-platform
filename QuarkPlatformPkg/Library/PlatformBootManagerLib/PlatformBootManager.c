@@ -590,8 +590,9 @@ PlatformBootManagerBeforeConsole (
   MemoryTest(Level);
 
   UpdateConsoleVars ();
+  PlatformVideoFallback ();
   UpdateGraphicConOut ();
-  BootLogoEnableLogo ();
+  PlatformSetNativeResolution ();
 
   //
   // Register ENTER as CONTINUE key
@@ -726,6 +727,14 @@ PlatformBootManagerAfterConsole (
   BootMode = GetBootModeHob();
 
   DEBUG((DEBUG_INFO, "PlatformBootManagerAfterConsole(): BootMode = %02x\n", BootMode));
+
+  //
+  // Show the logo now that the consoles are connected. Before
+  // EfiBootManagerConnectAllDefaultConsoles() the console splitter has no
+  // GOP device, so its mode is 0 x 0 and the logo is not drawn.
+  //
+  Status = BootLogoEnableLogo ();
+  DEBUG ((DEBUG_INFO, "[Video] Boot logo %r\n", Status));
 
   switch (BootMode) {
   case BOOT_ASSUMING_NO_CONFIGURATION_CHANGES:

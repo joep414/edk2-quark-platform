@@ -558,6 +558,24 @@
   gQuarkPlatformTokenSpaceGuid.PcdUserIsPhysicallyPresent|$(FAST_BOOT)
   gQuarkPlatformTokenSpaceGuid.PcdSpiFlashDeviceSize|0
 
+  #
+  # Console profiles, as in commercial firmware.
+  # Boot (POST, logo, Shell, OS handoff): native resolution of the display.
+  #   Zero selects the highest GOP mode; PlatformBootManagerLib sets the
+  #   native mode from the display's EDID at boot. Text stays 80 x 25,
+  #   centred, so serial consoles keep the same size.
+  # Setup (UiApp, boot menu): 800 x 600 and 80 x 25, scaled to full screen
+  #   by the monitor.
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution|0
+  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoVerticalResolution|0
+  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn|80
+  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow|25
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoHorizontalResolution|800
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|600
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|80
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|25
+
 !if $(CAPSULE_ENABLE) || $(RECOVERY_ENABLE)
   gEfiSignedCapsulePkgTokenSpaceGuid.PcdEdkiiSystemFirmwareImageDescriptor|{0x0}|VOID*|0x100
   gEfiMdeModulePkgTokenSpaceGuid.PcdSystemFmpCapsuleImageTypeIdGuid|{0xc0, 0x20, 0xaf, 0x62, 0x16, 0x70, 0x4a, 0x42, 0x9b, 0xf8, 0x9c, 0xcc, 0x86, 0x58, 0x40, 0x90}

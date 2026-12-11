@@ -276,5 +276,7 @@ InitializePlatformBootManagerLib (
   CopyGuid (&gPciUartDevicePath0.TerminalType.Guid, TerminalTypeGuid);
   CopyGuid (&gPciUartDevicePath1.TerminalType.Guid, TerminalTypeGuid);
 
+  PlatformRegisterNativeResolutionNotify ();
+
   return EFI_SUCCESS;
 }

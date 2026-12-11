@@ -23,6 +23,8 @@
 
 [Sources]
   PlatformData.c
+  VideoFallback.c
+  NativeResolution.c
   PlatformBootManager.c
   PlatformBootManager.h
   MemoryTest.c
@@ -52,12 +54,18 @@
   CapsuleLib
   DxeServicesLib
   BootLogoLib
+  CsmVideoPolicyLib
 
 [Protocols]
   gEfiFirmwareVolume2ProtocolGuid
   gEfiDxeSmmReadyToLockProtocolGuid
   gEsrtManagementProtocolGuid
   gEfiGenericMemTestProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiLegacyBiosProtocolGuid
+  gEfiPciIoProtocolGuid
+  gEfiEdidActiveProtocolGuid
+  gEfiEdidDiscoveredProtocolGuid
 
 [Guids]
   gEfiPcAnsiGuid
@@ -68,6 +76,7 @@
   gEfiEndOfDxeEventGroupGuid
   gEfiGlobalVariableGuid
   gUefiShellFileGuid
+  gEfiLegacyBiosGuid
 
 [Pcd]
   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut
@@ -83,4 +92,6 @@
   gEfiSecurityPkgTokenSpaceGuid.PcdRsa2048Sha256PublicKeyBuffer
   gEfiSecurityPkgTokenSpaceGuid.PcdPkcs7CertBuffer
   gEfiMdeModulePkgTokenSpaceGuid.PcdTestKeyUsed
+  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution       ## PRODUCES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoVerticalResolution         ## PRODUCES
 

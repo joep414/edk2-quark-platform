@@ -27,6 +27,8 @@
     - Serial UART up to 921600 baud for console, logging, and debug
 * ACPI Tables with ACPI S3 sleep state support
 * SMBIOS Tables
+* Signed system firmware capsule update through FmpDevicePkg
+* Firmware recovery from a USB disk
 
 ## **Windows Build Instructions**
 
@@ -148,8 +150,8 @@ features on the build command line using ```-D``` flags.
 | ```SECURE_BOOT_ENABLE```   |             FALSE | TRUE, FALSE          |
 | ```MEASURED_BOOT_ENABLE``` |             FALSE | TRUE, FALSE          |
 | ```TPM_12_HARDWARE```      |              NONE | NONE, LPC, ATMEL_I2C, INFINEON_I2C |
-| ```CAPSULE_ENABLE```       |             FALSE | TRUE, FALSE          |
-| ```RECOVERY_ENABLE```      |             FALSE | TRUE, FALSE          |
+| ```CAPSULE_ENABLE```       |              TRUE | TRUE, FALSE          |
+| ```RECOVERY_ENABLE```      |              TRUE | TRUE, FALSE          |
 
 * ```GALILEO``` - Used to specify the type of Intel(R) Galileo board type.  The
   default is ```GEN2``` for the [Intel(R) Galileo Gen 2 Development Board](
@@ -204,21 +206,29 @@ features on the build command line using ```-D``` flags.
   available from [SparkFun](https://www.sparkfun.com/).
 
 * ```CAPSULE_ENABLE``` - Used to enable/disable capsule update features.
-  The default is FALSE for disabled.  Add ```-D CAPSULE_ENABLE``` to the
-  build command line to enable capsule update features.
-  The build process generate capsule update image - QUARKFIRMWAREUPDATECAPSULEFMPPKCS7.Cap.
-  The user need copy QUARKFIRMWAREUPDATECAPSULEFMPPKCS7.Cap and CapsuleApp.efi
-  to a storage media attached to the Quark Board.
-  Then the user can boot to shell and run ```CapsuleApp QUARKFIRMWAREUPDATECAPSULEFMPPKCS7.Cap```.
-  In next reboot, the system firmware is updated.
+  The default is TRUE for enabled.  Add ```-D CAPSULE_ENABLE=FALSE``` to the
+  build command line to disable them.
+  The system firmware is updated through FmpDevicePkg with a PKCS7-signed
+  capsule, ```QuarkSystemFirmware.<version>.cap```, which ```build.sh```
+  generates together with CapsuleApp.efi.  Copy both to a storage media
+  attached to the Quark Board, boot to the shell and run
+  ```CapsuleApp QuarkSystemFirmware.<version>.cap```.  The system firmware is
+  updated on the next reboot.  See the top-level README.md for versioning,
+  signing keys and the power-loss warning.
 
-* ```RECOVERY_ENABLE``` - Used to enable/disable recovery features.
-  The default is FALSE for disabled.  Add ```-D RECOVERY_ENABLE``` to the
-  build command line to enable recovery features.
-  The build process generates the recovery capsule image - QUARKREC.Cap.
-  Then the user need copy QUARKREC.Cap to a USB KEY, plug the USB KEY to the Quark Board.
-  In next boot, if a user runs ForceRecovery.efi in shell, or if a user presses the RESET button during power on, warm reset or REBOOT,
-  or if the FvMain is corrupted in flash, the system will boot into recovery mode.
+* ```RECOVERY_ENABLE``` - Used to enable/disable firmware recovery from a USB
+  disk.  The default is TRUE for enabled.  It requires ```CAPSULE_ENABLE```.
+  Add ```-D RECOVERY_ENABLE=FALSE``` to the build command line to disable it.
+  Recovery starts when the FvMain header in flash is not valid, after
+  ```ForceRecovery.efi``` is run, or when the shield RESET button is held
+  during boot.  The boot block (FVRECOVERY) then reads ```QUARKREC.CAP```, a
+  copy of the signed update capsule, from the root of a FAT USB disk on the
+  EHCI port.  QuarkPlatformPkg/Feature/Recovery/RecoveryModuleLoadPei checks
+  and authenticates it, boots DXE from the firmware volumes in the capsule,
+  and passes the capsule to DXE, where FmpDxe writes it to flash.  The USB,
+  FAT and recovery PEIMs are kept compressed in FVRECOVERY_COMPONENTS and are
+  only dispatched in recovery mode.  See the top-level README.md for details
+  and limitations.
 
 ### **Example Build Commands**
 

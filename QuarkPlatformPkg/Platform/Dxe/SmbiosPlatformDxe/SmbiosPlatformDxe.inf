@@ -1,0 +1,69 @@
+## @file
+#  SMBIOS tables for Intel Galileo boards.
+#
+#  Publishes the BIOS, system, baseboard, enclosure, processor, cache, port,
+#  slot, memory, boot status and onboard device structures.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = SmbiosPlatformDxe
+  FILE_GUID                      = CCA367F6-59F3-4CAA-A297-F2540B32A1C7
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = SmbiosPlatformDxeEntryPoint
+
+[Sources]
+  SmbiosPlatformDxe.h
+  SmbiosPlatformDxe.c
+  SmbiosSystem.c
+  SmbiosProcessor.c
+  SmbiosMemory.c
+  SmbiosBoardDevices.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  QuarkSocPkg/QuarkSocPkg.dec
+  QuarkPlatformPkg/QuarkPlatformPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  HobLib
+  MemoryAllocationLib
+  PcdLib
+  PciLib
+  QNCAccessLib
+  RngLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gQuarkMemoryEffectiveConfigGuid               ## CONSUMES  ## HOB
+  gQuarkEthernetMacGuid                         ## SOMETIMES_CONSUMES ## Variable:L"EthernetMac0"
+  gEfiEndOfDxeEventGroupGuid                    ## CONSUMES  ## Event
+
+[Protocols]
+  gEfiSmbiosProtocolGuid                        ## CONSUMES
+
+[FeaturePcd]
+  gQuarkPlatformTokenSpaceGuid.PcdSmbiosLegacyBiosSupport                ## CONSUMES
+
+[Pcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareRevision                     ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor                       ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashAreaSize                          ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdPlatformType                           ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdPlatformTypeName                       ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdSmbiosManufacturer                     ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosReleaseDate                  ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosVersion                      ## CONSUMES
+  gEfiQuarkSCSocIdTokenSpaceGuid.PcdIohEthernetMac0                      ## CONSUMES
+
+[Depex]
+  gEfiSmbiosProtocolGuid AND gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid

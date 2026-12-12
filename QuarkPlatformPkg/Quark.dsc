@@ -908,8 +908,12 @@
   # SMBIOS
   #
   MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
-  QuarkPlatformPkg/Platform/Dxe/SmbiosMiscDxe/SmbiosMiscDxe.inf
-  QuarkPlatformPkg/Platform/Dxe/MemorySubClass/MemorySubClass.inf
+  QuarkPlatformPkg/Platform/Dxe/SmbiosPlatformDxe/SmbiosPlatformDxe.inf {
+    <PcdsFeatureFlag>
+!if $(CSM_ENABLE)
+      gQuarkPlatformTokenSpaceGuid.PcdSmbiosLegacyBiosSupport|TRUE
+!endif
+  }
   #
   # PCI
   #

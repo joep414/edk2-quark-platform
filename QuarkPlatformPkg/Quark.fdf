@@ -521,8 +521,7 @@ INF  MdeModulePkg/Universal/SmmCommunicationBufferDxe/SmmCommunicationBufferDxe.
 # SMBIOS
 #
 INF   MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
-INF  QuarkPlatformPkg/Platform/Dxe/SmbiosMiscDxe/SmbiosMiscDxe.inf
-INF  QuarkPlatformPkg/Platform/Dxe/MemorySubClass/MemorySubClass.inf
+INF  QuarkPlatformPkg/Platform/Dxe/SmbiosPlatformDxe/SmbiosPlatformDxe.inf
 
 #
 # PCI

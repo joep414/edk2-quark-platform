@@ -28,6 +28,12 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 BOOLEAN                       mMemCfgDone = FALSE;
 UINT8                         ChipsetDefaultMac [6] = {0xff,0xff,0xff,0xff,0xff,0xff};
 
+//
+// CMOS RTC index and data ports.
+//
+#define RTC_INDEX_PORT  0x70
+#define RTC_DATA_PORT   0x71
+
 VOID
 EFIAPI
 PlatformInitializeUart0MuxGalileo (
@@ -394,6 +400,217 @@ Returns:
   }
 }
 
+/**
+  Check that a MAC address is a usable unicast address.
+
+  @param  MacAddr  Address to check.
+
+  @retval TRUE   The address is unicast and neither all zeros nor all ones.
+  @retval FALSE  The address cannot be used.
+**/
+STATIC
+BOOLEAN
+IsUsableMacAddr (
+  IN CONST UINT8  *MacAddr
+  )
+{
+  UINTN    Index;
+  BOOLEAN  AllZeros;
+
+  AllZeros = TRUE;
+  for (Index = 0; Index < 6; Index++) {
+    AllZeros = (BOOLEAN)(AllZeros && (MacAddr[Index] == 0));
+  }
+
+  return (BOOLEAN)(!AllZeros &&
+                   ((MacAddr[0] & BIT0) == 0) &&
+                   (CompareMem (ChipsetDefaultMac, MacAddr, sizeof (ChipsetDefaultMac)) != 0));
+}
+
+/**
+  Mix a 64-bit value (SplitMix64 finalizer), so every input bit affects
+  every output bit.
+
+  @param  Value  Value to mix.
+
+  @return The mixed value.
+**/
+STATIC
+UINT64
+MixBits64 (
+  IN UINT64  Value
+  )
+{
+  Value ^= RShiftU64 (Value, 30);
+  Value  = MultU64x64 (Value, 0xBF58476D1CE4E5B9ULL);
+  Value ^= RShiftU64 (Value, 27);
+  Value  = MultU64x64 (Value, 0x94D049BB133111EBULL);
+  Value ^= RShiftU64 (Value, 31);
+  return Value;
+}
+
+/**
+  Collect 64 random bits for a MAC address.
+
+  The X1000 has no hardware random number generator: RngLib derives its
+  bits from timer jitter. Boards running the same firmware reach this point
+  after nearly the same number of cycles, so several RngLib samples are
+  mixed with the TSC and the RTC time, which differ between boards and
+  between power-ups.
+
+  @param  Random  Receives the random bits.
+
+  @retval TRUE   Random bits were returned.
+  @retval FALSE  RngLib returned no random number.
+**/
+STATIC
+BOOLEAN
+GetMacRandomBits (
+  OUT UINT64  *Random
+  )
+{
+  STATIC CONST UINT8  RtcRegisters[] = { 0x00, 0x02, 0x04, 0x07, 0x08, 0x09 };
+  UINT64              Seed;
+  UINT64              Sample;
+  UINTN               Index;
+  UINT8               NmiMask;
+  EFI_TPL             OldTpl;
+
+  Seed = 0;
+  for (Index = 0; Index < 16; Index++) {
+    if (!GetRandomNumber64 (&Sample)) {
+      return FALSE;
+    }
+
+    Seed = MixBits64 (Seed ^ Sample ^ AsmReadTsc ());
+  }
+
+  //
+  // RTC seconds, minutes, hours, day, month and year. Keep the NMI mask
+  // bit of the index port as it is. Raise the TPL so the RTC driver, which
+  // also runs from timer callbacks, cannot change the index port between
+  // the index write and the data read.
+  //
+  OldTpl  = gBS->RaiseTPL (TPL_HIGH_LEVEL);
+  NmiMask = (UINT8)(IoRead8 (RTC_INDEX_PORT) & BIT7);
+  for (Index = 0; Index < ARRAY_SIZE (RtcRegisters); Index++) {
+    IoWrite8 (RTC_INDEX_PORT, (UINT8)(NmiMask | RtcRegisters[Index]));
+    Seed = MixBits64 (Seed ^ LShiftU64 (IoRead8 (RTC_DATA_PORT), (UINTN)(8 * Index)));
+  }
+
+  gBS->RestoreTPL (OldTpl);
+
+  *Random = MixBits64 (Seed ^ AsmReadTsc ());
+  return TRUE;
+}
+
+/**
+  Give Ethernet controller 0 a stable address that survives updates.
+
+  Galileo boards have no MAC EEPROM. The address can only come from VPD,
+  and a capsule update rewrites VPD with the build default. So:
+  - When VPD holds an address, keep a copy in a non-volatile variable. A
+    later update that resets VPD then keeps using it.
+  - When VPD holds no address and no variable exists (first boot), generate
+    a random, locally administered unicast address, keep it in the variable
+    and program it.
+  PEI programs the variable's address on every boot when VPD has none.
+
+  @param  Event    The event that occurred.
+  @param  Context  Not used.
+**/
+STATIC
+VOID
+EFIAPI
+PlatformConfigOnVariableWrite (
+  IN  EFI_EVENT  Event,
+  IN  VOID       *Context
+  )
+{
+  EFI_STATUS   Status;
+  VOID         *Interface;
+  CONST UINT8  *VpdMac;
+  UINT8        StoredMac[6];
+  UINT8        MacAddr[6];
+  UINTN        Size;
+  BOOLEAN      HaveStored;
+  UINT64       Random;
+
+  Status = gBS->LocateProtocol (&gEfiVariableWriteArchProtocolGuid, NULL, &Interface);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  gBS->CloseEvent (Event);
+
+  Size       = sizeof (StoredMac);
+  Status     = gRT->GetVariable (QUARK_ETHERNET_MAC0_NAME, &gQuarkEthernetMacGuid, NULL, &Size, StoredMac);
+  HaveStored = (BOOLEAN)(!EFI_ERROR (Status) && (Size == sizeof (StoredMac)) && IsUsableMacAddr (StoredMac));
+
+  VpdMac = (CONST UINT8 *)PcdGetPtr (PcdIohEthernetMac0);
+  if (IsUsableMacAddr (VpdMac)) {
+    //
+    // PEI already programmed the VPD address. Only keep the copy current.
+    //
+    if (HaveStored && (CompareMem (StoredMac, VpdMac, sizeof (StoredMac)) == 0)) {
+      return;
+    }
+
+    Status = gRT->SetVariable (
+                    QUARK_ETHERNET_MAC0_NAME,
+                    &gQuarkEthernetMacGuid,
+                    EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                    sizeof (StoredMac),
+                    (VOID *)VpdMac
+                    );
+    DEBUG ((DEBUG_INFO, "Ethernet MAC: saved the VPD address: %r\n", Status));
+    return;
+  }
+
+  if (HaveStored) {
+    return;
+  }
+
+  do {
+    if (!GetMacRandomBits (&Random)) {
+      DEBUG ((DEBUG_ERROR, "Ethernet MAC: no random number, address not generated\n"));
+      return;
+    }
+
+    CopyMem (MacAddr, &Random, sizeof (MacAddr));
+    //
+    // Locally administered (bit 1) unicast (bit 0 clear) address.
+    //
+    MacAddr[0] = (UINT8)((MacAddr[0] & ~BIT0) | BIT1);
+  } while (!IsUsableMacAddr (MacAddr));
+
+  Status = gRT->SetVariable (
+                  QUARK_ETHERNET_MAC0_NAME,
+                  &gQuarkEthernetMacGuid,
+                  EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                  sizeof (MacAddr),
+                  MacAddr
+                  );
+  DEBUG ((
+    DEBUG_INFO,
+    "Ethernet MAC: generated %02x:%02x:%02x:%02x:%02x:%02x, save %r\n",
+    MacAddr[0], MacAddr[1], MacAddr[2], MacAddr[3], MacAddr[4], MacAddr[5],
+    Status
+    ));
+
+  //
+  // PCI enumeration has not run yet, so the controller can still be
+  // programmed through its temporary BAR.
+  //
+  SetLanControllerMacAddr (
+    IOH_MAC0_BUS_NUMBER,
+    IOH_MAC0_DEVICE_NUMBER,
+    IOH_MAC0_FUNCTION_NUMBER,
+    MacAddr,
+    (UINT32)PcdGet64 (PcdIohMac0MmioBase)
+    );
+}
+
 EFI_STATUS
 EFIAPI
 CreateConfigEvents (
@@ -413,8 +630,10 @@ Returns:
 {
   EFI_EVENT   EventSmmCfg;
   EFI_EVENT   EventSpiReady;
+  EFI_EVENT   EventVariableWrite;
   VOID        *RegistrationSmmCfg;
   VOID        *RegistrationSpiReady;
+  VOID        *RegistrationVariableWrite;
 
   //
   // Schedule callback for when SmmConfigurationProtocol installed.
@@ -439,5 +658,17 @@ Returns:
                     &RegistrationSpiReady
                     );
   ASSERT (EventSpiReady != NULL);
+
+  //
+  // Generate the Ethernet MAC address once variables can be written.
+  //
+  EventVariableWrite = EfiCreateProtocolNotifyEvent (
+                         &gEfiVariableWriteArchProtocolGuid,
+                         TPL_CALLBACK,
+                         PlatformConfigOnVariableWrite,
+                         NULL,
+                         &RegistrationVariableWrite
+                         );
+  ASSERT (EventVariableWrite != NULL);
   return EFI_SUCCESS;
 }

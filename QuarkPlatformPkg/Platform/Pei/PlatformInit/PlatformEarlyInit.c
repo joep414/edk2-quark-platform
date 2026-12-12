@@ -85,108 +85,6 @@ EFI_PEI_PPI_DESCRIPTOR mPpiStall[1] = {
 };
 
 /**
-  Set Mac address on chipset ethernet device.
-
-  @param  Bus      PCI Bus number of chipset ethernet device.
-  @param  Device   Device number of chipset ethernet device.
-  @param  Func     PCI Function number of chipset ethernet device.
-  @param  MacAddr  MAC Address to set.
-
-**/
-VOID
-EFIAPI
-SetLanControllerMacAddr (
-  IN CONST UINT8                          Bus,
-  IN CONST UINT8                          Device,
-  IN CONST UINT8                          Func,
-  IN CONST UINT8                          *MacAddr,
-  IN CONST UINT32                         Bar0
-  )
-{
-  UINT32                            Data32;
-  UINT16                            PciVid;
-  UINT16                            PciDid;
-  UINT32                            Addr;
-  UINT32                            MacVer;
-  volatile UINT8                    *Wrote;
-  UINT32                            DevPcieAddr;
-  UINT16                            SaveCmdReg;
-  UINT32                            SaveBarReg;
-
-  DevPcieAddr = PCI_LIB_ADDRESS (
-                  Bus,
-                  Device,
-                  Func,
-                  0
-                  );
-
-  //
-  // Do nothing if not a supported device.
-  //
-  PciVid = PciRead16 (DevPcieAddr + PCI_VENDOR_ID_OFFSET);
-  PciDid = PciRead16 (DevPcieAddr + PCI_DEVICE_ID_OFFSET);
-  if((PciVid != V_IOH_MAC_VENDOR_ID) || (PciDid != V_IOH_MAC_DEVICE_ID)) {
-    return;
-  }
-
-  //
-  // Save current settings for PCI CMD/BAR registers
-  //
-  SaveCmdReg = PciRead16 (DevPcieAddr + PCI_COMMAND_OFFSET);
-  SaveBarReg = PciRead32 (DevPcieAddr + R_IOH_MAC_MEMBAR);
-
-  //
-  // Use predefined temporary memory resource
-  //
-  PciWrite32 ( DevPcieAddr + R_IOH_MAC_MEMBAR, Bar0);
-  PciWrite8 ( DevPcieAddr + PCI_COMMAND_OFFSET, EFI_PCI_COMMAND_MEMORY_SPACE);
-
-  Addr =  Bar0 + R_IOH_MAC_GMAC_REG_8;
-  MacVer = *((volatile UINT32 *) (UINTN)(Addr));
-
-  DEBUG ((EFI_D_INFO, "Ioh MAC [B:%d, D:%d, F:%d] VER:%04x ADDR:",
-    (UINTN) Bus,
-    (UINTN) Device,
-    (UINTN) Func,
-    (UINTN) MacVer
-    ));
-
-  //
-  // Set MAC Address0 Low Register (GMAC_REG_17) ADDRLO bits.
-  //
-  Addr =  Bar0 + R_IOH_MAC_GMAC_REG_17;
-  Data32 = *((UINT32 *) (UINTN)(&MacAddr[0]));
-  *((volatile UINT32 *) (UINTN)(Addr)) = Data32;
-  Wrote = (volatile UINT8 *) (UINTN)(Addr);
-  DEBUG ((EFI_D_INFO, "%02x-%02x-%02x-%02x-",
-    (UINTN) Wrote[0],
-    (UINTN) Wrote[1],
-    (UINTN) Wrote[2],
-    (UINTN) Wrote[3]
-    ));
-
-  //
-  // Set MAC Address0 High Register (GMAC_REG_16) ADDRHI bits
-  // and Address Enable (AE) bit.
-  //
-  Addr =  Bar0 + R_IOH_MAC_GMAC_REG_16;
-  Data32 =
-    ((UINT32) MacAddr[4]) |
-    (((UINT32)MacAddr[5]) << 8) |
-    B_IOH_MAC_AE;
-  *((volatile UINT32 *) (UINTN)(Addr)) = Data32;
-  Wrote = (volatile UINT8 *) (UINTN)(Addr);
-
-  DEBUG ((EFI_D_INFO, "%02x-%02x\n", (UINTN) Wrote[0], (UINTN) Wrote[1]));
-
-  //
-  // Restore settings for PCI CMD/BAR registers
-  //
-  PciWrite32 ((DevPcieAddr + R_IOH_MAC_MEMBAR), SaveBarReg);
-  PciWrite16 (DevPcieAddr + PCI_COMMAND_OFFSET, SaveCmdReg);
-}
-
-/**
   Initialize state of I2C GPIO expanders.
 
   @param  PlatformType  Platform type for GPIO expander init.
@@ -1151,6 +1049,76 @@ EarlyPlatformGpioCtrlerInitAndManipulation (
 }
 
 /**
+  TRUE when MacAddr is a usable unicast address: not all zeros, not
+  multicast and not the chipset default (all FF). Same rule as DXE.
+**/
+STATIC
+BOOLEAN
+IsUsableMacAddr (
+  IN CONST UINT8  *MacAddr
+  )
+{
+  UINTN    Index;
+  BOOLEAN  AllZeros;
+
+  AllZeros = TRUE;
+  for (Index = 0; Index < 6; Index++) {
+    AllZeros = (BOOLEAN)(AllZeros && (MacAddr[Index] == 0));
+  }
+
+  return (BOOLEAN)(!AllZeros &&
+                   ((MacAddr[0] & BIT0) == 0) &&
+                   (CompareMem (ChipsetDefaultMac, MacAddr, sizeof (ChipsetDefaultMac)) != 0));
+}
+
+/**
+  Read a stored MAC address from its non-volatile variable.
+
+  @param  VariableName  Name of the variable holding the address.
+  @param  MacAddr       Receives the address.
+
+  @retval TRUE   A valid unicast address was read.
+  @retval FALSE  No valid address is stored.
+
+**/
+STATIC
+BOOLEAN
+GetStoredMacAddr (
+  IN  CHAR16                              *VariableName,
+  OUT UINT8                               *MacAddr
+  )
+{
+  EFI_STATUS                        Status;
+  EFI_PEI_READ_ONLY_VARIABLE2_PPI   *VariableServices;
+  UINTN                             Size;
+
+  Status = PeiServicesLocatePpi (
+             &gEfiPeiReadOnlyVariable2PpiGuid,
+             0,
+             NULL,
+             (VOID **) &VariableServices
+             );
+  if (EFI_ERROR (Status)) {
+    return FALSE;
+  }
+
+  Size = 6;
+  Status = VariableServices->GetVariable (
+                               VariableServices,
+                               VariableName,
+                               &gQuarkEthernetMacGuid,
+                               NULL,
+                               &Size,
+                               MacAddr
+                               );
+  if (EFI_ERROR (Status) || (Size != 6)) {
+    return FALSE;
+  }
+
+  return IsUsableMacAddr (MacAddr);
+}
+
+/**
   Performs any early platform init of SoC Ethernet Mac devices.
 
   @param  IohMac0Address  Mac address to program into Mac0 device.
@@ -1165,6 +1133,17 @@ EarlyPlatformMacInit (
   )
 {
   BOOLEAN                           SetMacAddr;
+  UINT8                             StoredMac0[6];
+
+  //
+  // Without a usable MAC in VPD (for example after a capsule update, which
+  // rewrites VPD), use the address DXE stored on an earlier boot: the old
+  // VPD address or a generated one. DXE applies the same rule.
+  //
+  if (!IsUsableMacAddr (IohMac0Address) &&
+      GetStoredMacAddr (QUARK_ETHERNET_MAC0_NAME, StoredMac0)) {
+    IohMac0Address = StoredMac0;
+  }
 
   //
   // Set chipset MAC0 address if configured.

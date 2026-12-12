@@ -9,6 +9,8 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include "CommonHeader.h"
 #include <Library/I2cLib.h>
+#include <Library/PciLib.h>
+#include <IndustryStandard/Pci.h>
 
 CHAR16 *mPlatTypeNameTable[]  = { EFI_PLATFORM_TYPE_NAME_TABLE_DEFINITION };
 UINTN mPlatTypeNameTableLen  = ((sizeof(mPlatTypeNameTable)) / sizeof (CHAR16 *));
@@ -478,4 +480,105 @@ PlatformPcal9555GpioGetState (
   return Pcal9555GetPortRegBit (Pcal9555SlaveAddr, GpioNum, PCAL9555_REG_IN_PORT0);
 }
 
+/**
+  Set Mac address on chipset ethernet device.
 
+  @param  Bus      PCI Bus number of chipset ethernet device.
+  @param  Device   Device number of chipset ethernet device.
+  @param  Func     PCI Function number of chipset ethernet device.
+  @param  MacAddr  MAC Address to set.
+  @param  Bar0     Temporary MMIO base used while programming the device.
+
+**/
+VOID
+EFIAPI
+SetLanControllerMacAddr (
+  IN CONST UINT8                          Bus,
+  IN CONST UINT8                          Device,
+  IN CONST UINT8                          Func,
+  IN CONST UINT8                          *MacAddr,
+  IN CONST UINT32                         Bar0
+  )
+{
+  UINT32                            Data32;
+  UINT16                            PciVid;
+  UINT16                            PciDid;
+  UINT32                            Addr;
+  UINT32                            MacVer;
+  volatile UINT8                    *Wrote;
+  UINT32                            DevPcieAddr;
+  UINT16                            SaveCmdReg;
+  UINT32                            SaveBarReg;
+
+  DevPcieAddr = PCI_LIB_ADDRESS (
+                  Bus,
+                  Device,
+                  Func,
+                  0
+                  );
+
+  //
+  // Do nothing if not a supported device.
+  //
+  PciVid = PciRead16 (DevPcieAddr + PCI_VENDOR_ID_OFFSET);
+  PciDid = PciRead16 (DevPcieAddr + PCI_DEVICE_ID_OFFSET);
+  if((PciVid != V_IOH_MAC_VENDOR_ID) || (PciDid != V_IOH_MAC_DEVICE_ID)) {
+    return;
+  }
+
+  //
+  // Save current settings for PCI CMD/BAR registers
+  //
+  SaveCmdReg = PciRead16 (DevPcieAddr + PCI_COMMAND_OFFSET);
+  SaveBarReg = PciRead32 (DevPcieAddr + R_IOH_MAC_MEMBAR);
+
+  //
+  // Use predefined temporary memory resource
+  //
+  PciWrite32 ( DevPcieAddr + R_IOH_MAC_MEMBAR, Bar0);
+  PciWrite8 ( DevPcieAddr + PCI_COMMAND_OFFSET, EFI_PCI_COMMAND_MEMORY_SPACE);
+
+  Addr =  Bar0 + R_IOH_MAC_GMAC_REG_8;
+  MacVer = *((volatile UINT32 *) (UINTN)(Addr));
+
+  DEBUG ((EFI_D_INFO, "Ioh MAC [B:%d, D:%d, F:%d] VER:%04x ADDR:",
+    (UINTN) Bus,
+    (UINTN) Device,
+    (UINTN) Func,
+    (UINTN) MacVer
+    ));
+
+  //
+  // Set MAC Address0 Low Register (GMAC_REG_17) ADDRLO bits.
+  //
+  Addr =  Bar0 + R_IOH_MAC_GMAC_REG_17;
+  Data32 = *((UINT32 *) (UINTN)(&MacAddr[0]));
+  *((volatile UINT32 *) (UINTN)(Addr)) = Data32;
+  Wrote = (volatile UINT8 *) (UINTN)(Addr);
+  DEBUG ((EFI_D_INFO, "%02x-%02x-%02x-%02x-",
+    (UINTN) Wrote[0],
+    (UINTN) Wrote[1],
+    (UINTN) Wrote[2],
+    (UINTN) Wrote[3]
+    ));
+
+  //
+  // Set MAC Address0 High Register (GMAC_REG_16) ADDRHI bits
+  // and Address Enable (AE) bit.
+  //
+  Addr =  Bar0 + R_IOH_MAC_GMAC_REG_16;
+  Data32 =
+    ((UINT32) MacAddr[4]) |
+    (((UINT32)MacAddr[5]) << 8) |
+    B_IOH_MAC_AE;
+  *((volatile UINT32 *) (UINTN)(Addr)) = Data32;
+  Wrote = (volatile UINT8 *) (UINTN)(Addr);
+
+  DEBUG ((EFI_D_INFO, "%02x-%02x\n", (UINTN) Wrote[0], (UINTN) Wrote[1]));
+
+  //
+  // Restore settings for PCI CMD/BAR registers
+  //
+  PciWrite32 ((DevPcieAddr + R_IOH_MAC_MEMBAR), SaveBarReg);
+  PciWrite16 (DevPcieAddr + PCI_COMMAND_OFFSET, SaveCmdReg);
+}

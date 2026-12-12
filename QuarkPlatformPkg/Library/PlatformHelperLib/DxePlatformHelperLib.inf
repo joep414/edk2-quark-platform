@@ -33,6 +33,7 @@
   QuarkPlatformPkg/QuarkPlatformPkg.dec
 
 [LibraryClasses]
+  PciLib
   BaseLib
   PcdLib
   BaseMemoryLib

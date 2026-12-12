@@ -117,6 +117,7 @@
   gPeiCapsuleOnFatUsbDiskGuid
   gEfiMemoryOverwriteControlDataGuid            # SOMETIMES_CONSUMED
   gEfiQuarkCapsuleGuid
+  gQuarkEthernetMacGuid                         # SOMETIMES_CONSUMED L"EthernetMac0"
 
 [Ppis]
   gQNCMemoryInitPpiGuid                         # PPI ALWAYS_CONSUMED

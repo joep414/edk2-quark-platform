@@ -263,4 +263,24 @@ PlatformFlashUpdateLed (
   IN CONST BOOLEAN                        TurnOn
   );
 
+/**
+  Set Mac address on chipset ethernet device.
+
+  @param  Bus      PCI Bus number of chipset ethernet device.
+  @param  Device   Device number of chipset ethernet device.
+  @param  Func     PCI Function number of chipset ethernet device.
+  @param  MacAddr  MAC Address to set.
+  @param  Bar0     Temporary MMIO base used while programming the device.
+
+**/
+VOID
+EFIAPI
+SetLanControllerMacAddr (
+  IN CONST UINT8                          Bus,
+  IN CONST UINT8                          Device,
+  IN CONST UINT8                          Func,
+  IN CONST UINT8                          *MacAddr,
+  IN CONST UINT32                         Bar0
+  );
+
 #endif // #ifndef __PLATFORM_HELPER_LIB_H__

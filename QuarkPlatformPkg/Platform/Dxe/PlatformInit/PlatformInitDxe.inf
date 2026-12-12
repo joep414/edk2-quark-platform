@@ -41,15 +41,25 @@
   QNCAccessLib
   BaseMemoryLib
   I2cLib
+  PcdLib
+  RngLib
+  UefiLib
+  IoLib
 
 [Protocols]
   gEfiFirmwareVolumeBlockProtocolGuid
   gEfiCpuArchProtocolGuid
   gEfiSmmConfigurationProtocolGuid
   gEfiSmmSpiReadyProtocolGuid
+  gEfiVariableWriteArchProtocolGuid
+
+[Guids]
+  gQuarkEthernetMacGuid                    ## SOMETIMES_PRODUCES ## Variable:L"EthernetMac0"
 
 [Pcd]
   gQuarkPlatformTokenSpaceGuid.PcdPlatformType
+  gEfiQuarkSCSocIdTokenSpaceGuid.PcdIohEthernetMac0
+  gEfiQuarkSCSocIdTokenSpaceGuid.PcdIohMac0MmioBase
 
 [Depex]
   TRUE

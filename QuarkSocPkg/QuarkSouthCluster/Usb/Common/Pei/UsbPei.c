@@ -9,6 +9,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include <PiPei.h>
 #include <Ppi/UsbController.h>
+#include <Ppi/Usb2HostController.h>
 #include <Library/DebugLib.h>
 #include <Library/PeimEntryPoint.h>
 #include <Library/PeiServicesLib.h>
@@ -16,6 +17,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/PcdLib.h>
 #include <Library/PciLib.h>
 #include <Library/IoLib.h>
+#include <Library/TimerLib.h>
 
 #include "UsbPei.h"
 
@@ -198,6 +200,97 @@ EnableBusMaster (
 
 PEI_USB_CONTROLLER_PPI mUsbControllerPpi[2] = { {GetOhciController}, {GetEhciController}};
 
+//
+// Root port settle times, in milliseconds. A device may take up to 100 ms
+// after port power-on to signal a connect, and a hub longer, because it
+// first boots its own controller.
+//
+#define USB_ROOT_PORT_POLL_MS        10
+#define USB_ROOT_PORT_MIN_SETTLE_MS  300
+#define USB_ROOT_PORT_STABLE_MS      150
+#define USB_ROOT_PORT_MAX_SETTLE_MS  1500
+
+/**
+  Wait for devices on the EHCI root ports to connect.
+
+  EhciPei resets the controller, which removes root port power, then powers
+  the ports and publishes the host controller PPI about 40 ms later.
+  UsbBusPei, dispatched next, scans the root ports once and does not poll,
+  so a device that connects later, such as a hub with a USB disk, is never
+  enumerated. This callback runs inside that PPI installation, before
+  UsbBusPei, and returns once the set of connected ports has been stable
+  for USB_ROOT_PORT_STABLE_MS, after at least USB_ROOT_PORT_MIN_SETTLE_MS
+  and at most USB_ROOT_PORT_MAX_SETTLE_MS.
+
+  @param  PeiServices       General purpose services available to every PEIM.
+  @param  NotifyDescriptor  The notification descriptor.
+  @param  Ppi               The PEI_USB2_HOST_CONTROLLER_PPI instance.
+
+  @retval EFI_SUCCESS       Always.
+**/
+EFI_STATUS
+EFIAPI
+UsbRootPortSettleCallback (
+  IN EFI_PEI_SERVICES           **PeiServices,
+  IN EFI_PEI_NOTIFY_DESCRIPTOR  *NotifyDescriptor,
+  IN VOID                       *Ppi
+  )
+{
+  PEI_USB2_HOST_CONTROLLER_PPI  *Usb2HcPpi;
+  EFI_USB_PORT_STATUS           PortStatus;
+  UINT8                         PortCount;
+  UINT8                         Port;
+  UINT32                        Connected;
+  UINT32                        LastConnected;
+  UINTN                         Elapsed;
+  UINTN                         Stable;
+  EFI_STATUS                    Status;
+
+  Usb2HcPpi = (PEI_USB2_HOST_CONTROLLER_PPI *)Ppi;
+  PortCount = 0;
+  Status    = Usb2HcPpi->GetRootHubPortNumber (PeiServices, Usb2HcPpi, &PortCount);
+  if (EFI_ERROR (Status) || (PortCount == 0)) {
+    return EFI_SUCCESS;
+  }
+
+  if (PortCount > 32) {
+    PortCount = 32;
+  }
+
+  LastConnected = 0;
+  Stable        = 0;
+  for (Elapsed = 0; Elapsed < USB_ROOT_PORT_MAX_SETTLE_MS; Elapsed += USB_ROOT_PORT_POLL_MS) {
+    Connected = 0;
+    for (Port = 0; Port < PortCount; Port++) {
+      Status = Usb2HcPpi->GetRootHubPortStatus (PeiServices, Usb2HcPpi, Port, &PortStatus);
+      if (!EFI_ERROR (Status) && ((PortStatus.PortStatus & USB_PORT_STAT_CONNECTION) != 0)) {
+        Connected |= (UINT32)1 << Port;
+      }
+    }
+
+    if (Connected != LastConnected) {
+      LastConnected = Connected;
+      Stable        = 0;
+    } else {
+      Stable += USB_ROOT_PORT_POLL_MS;
+    }
+
+    if ((Elapsed >= USB_ROOT_PORT_MIN_SETTLE_MS) && (Stable >= USB_ROOT_PORT_STABLE_MS)) {
+      break;
+    }
+
+    MicroSecondDelay (USB_ROOT_PORT_POLL_MS * 1000);
+  }
+
+  return EFI_SUCCESS;
+}
+
+EFI_PEI_NOTIFY_DESCRIPTOR  mUsbRootPortSettleNotify = {
+  (EFI_PEI_PPI_DESCRIPTOR_NOTIFY_CALLBACK | EFI_PEI_PPI_DESCRIPTOR_TERMINATE_LIST),
+  &gPeiUsb2HostControllerPpiGuid,
+  UsbRootPortSettleCallback
+};
+
 /**
   @param  FileHandle  Handle of the file being invoked.
   @param  PeiServices Describes the list of possible PEI Services.
@@ -259,6 +352,13 @@ PeimInitializeIchUsb (
       CmdReg = (UINT16) (CmdReg | B_IOH_USB_COMMAND_MSE | B_IOH_USB_COMMAND_BME );
       PciWrite16 (mIohEhciPciReg[i] | R_IOH_USB_COMMAND, CmdReg);
     }
+    //
+    // Wait for root port connects once EhciPei has started the controller,
+    // before UsbBusPei scans the ports.
+    //
+    Status = PeiServicesNotifyPpi (&mUsbRootPortSettleNotify);
+    ASSERT_EFI_ERROR (Status);
+
     //
     // Install USB Controller PPI
     //

@@ -121,19 +121,6 @@ Stall (
   );
 
 /**
-  This function initialize recovery functionality by installing the recovery PPI.
-
-  @param  PeiServices General purpose services available to every PEIM.
-
-  @retval EFI_SUCCESS if the interface could be successfully installed.
-**/
-EFI_STATUS
-EFIAPI
-PeimInitializeRecovery (
-  IN EFI_PEI_SERVICES     **PeiServices
-  );
-
-/**
   This function
     1. Calling MRC to initialize memory.
     2. Install EFI Memory.

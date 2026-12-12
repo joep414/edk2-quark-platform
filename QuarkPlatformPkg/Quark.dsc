@@ -35,7 +35,7 @@
   DEFINE SOURCE_DEBUG_ENABLE  = FALSE
   DEFINE PERFORMANCE_ENABLE   = FALSE
   DEFINE CAPSULE_ENABLE       = TRUE
-  DEFINE RECOVERY_ENABLE      = FALSE
+  DEFINE RECOVERY_ENABLE      = TRUE
   DEFINE RAM_SIZE             = 1
 
   #
@@ -427,6 +427,12 @@
 # Pcd Section - list of all EDK II PCD Entries defined by this Platform
 #
 ################################################################################
+!if $(RECOVERY_ENABLE)
+!if $(CAPSULE_ENABLE) == FALSE
+!error "RECOVERY_ENABLE needs CAPSULE_ENABLE: recovery applies the update capsule."
+!endif
+!endif
+
 [PcdsFeatureFlag]
   gEfiMdeModulePkgTokenSpaceGuid.PcdDevicePathSupportDevicePathToText|TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdDevicePathSupportDevicePathFromText|TRUE
@@ -438,6 +444,13 @@
   gUefiCpuPkgTokenSpaceGuid.PcdCpuSmmDebug|TRUE
 !endif
 
+!if $(RECOVERY_ENABLE)
+  #
+  # Read the recovery capsule from USB disks through the EHCI controller.
+  #
+  gEfiQuarkSCSocIdTokenSpaceGuid.PcdEhciRecoveryEnabled|TRUE
+!endif
+
 !if $(TARGET) == "RELEASE"
   gQuarkPlatformTokenSpaceGuid.WaitIfResetDueToError|FALSE
 !else
@@ -446,6 +459,13 @@
 
 [PcdsFixedAtBuild]
   gUefiCpuPkgTokenSpaceGuid.PcdCpuMaxLogicalProcessorNumber|1
+!if $(RECOVERY_ENABLE)
+  #
+  # Recovery capsule file name in the root of a FAT disk. FatPei matches
+  # 8.3 short names only.
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdRecoveryFileName|L"QUARKREC.CAP"
+!endif
   gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpVersion|$(SYSTEM_FIRMWARE_VERSION)
   gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpLowestSupportedVersion|$(SYSTEM_FIRMWARE_LOWEST_SUPPORTED_VERSION)
   gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosReleaseDate|"$(SYSTEM_FIRMWARE_RELEASE_DATE)"
@@ -586,10 +606,6 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0x21, 0xaa, 0x2c, 0x46, 0x14, 0x76, 0x03, 0x45, 0x83, 0x6e, 0x8a, 0xb6, 0xf4, 0x66, 0x23, 0x31 }
 
   gEfiMdeModulePkgTokenSpaceGuid.PcdConInConnectOnDemand|FALSE
-
-!if $(RECOVERY_ENABLE)
-  gEfiMdeModulePkgTokenSpaceGuid.PcdRecoveryFileName|L"QUARKREC.Cap"
-!endif
 
   #
   # Quark does not support LFENCE.  Use CPUID as speculation barrier
@@ -759,6 +775,34 @@
   MdeModulePkg/Core/DxeIplPeim/DxeIpl.inf
 
   #
+  # Recovery: USB disk access and the recovery module, in FVRECOVERY_COMPONENTS
+  #
+!if $(RECOVERY_ENABLE)
+  QuarkSocPkg/QuarkSouthCluster/Usb/Common/Pei/UsbPei.inf
+  MdeModulePkg/Bus/Pci/EhciPei/EhciPei.inf
+  MdeModulePkg/Bus/Usb/UsbBusPei/UsbBusPei.inf {
+    <PcdsFixedAtBuild>
+      #
+      # Global level without DEBUG_INFO: UsbBusPei logs every bulk transfer
+      # at INFO, thousands of lines while recovery reads the capsule.
+      #
+      gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x8000000F
+  }
+  MdeModulePkg/Bus/Usb/UsbBotPei/UsbBotPei.inf
+  FatPkg/FatPei/FatPei.inf
+  QuarkPlatformPkg/Feature/Recovery/RecoveryModuleLoadPei/RecoveryModuleLoadPei.inf {
+    <PcdsFixedAtBuild>
+      #
+      # The same trusted certificates as FmpDxe (FmpQuarkSystem.dsc).
+      #
+      !include $(CAPSULE_PKCS7_CERT_INC)
+    <LibraryClasses>
+      FmpAuthenticationLib|SecurityPkg/Library/FmpAuthenticationLibPkcs7/FmpAuthenticationLibPkcs7.inf
+      OpensslLib|CryptoPkg/Library/OpensslLib/OpensslLibCrypto.inf
+  }
+!endif
+
+  #
   # S3
   #
   QuarkSocPkg/QuarkNorthCluster/Smm/Pei/SmmAccessPei/SmmAccessPei.inf
@@ -772,23 +816,6 @@
 !if $(MEASURED_BOOT_ENABLE)
   SecurityPkg/Tcg/Tcg2Config/Tcg2ConfigPei.inf
   SecurityPkg/Tcg/TcgPei/TcgPei.inf
-!endif
-
-  #
-  # Recovery
-  #
-!if $(RECOVERY_ENABLE)
-  QuarkSocPkg/QuarkSouthCluster/Usb/Common/Pei/UsbPei.inf
-  MdeModulePkg/Bus/Pci/EhciPei/EhciPei.inf
-  #QuarkSocPkg/QuarkSouthCluster/Usb/Ohci/Pei/OhciPei.inf
-  MdeModulePkg/Bus/Usb/UsbBotPei/UsbBotPei.inf
-  MdeModulePkg/Bus/Usb/UsbBusPei/UsbBusPei.inf
-  FatPkg/FatPei/FatPei.inf
-  MdeModulePkg/Universal/Disk/CdExpressPei/CdExpressPei.inf
-  SignedCapsulePkg/Universal/RecoveryModuleLoadPei/RecoveryModuleLoadPei.inf {
-    <LibraryClasses>
-      FmpAuthenticationLib|SecurityPkg/Library/FmpAuthenticationLibRsa2048Sha256/FmpAuthenticationLibRsa2048Sha256.inf
-  }
 !endif
 
   #

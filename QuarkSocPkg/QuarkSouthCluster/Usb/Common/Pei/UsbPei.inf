@@ -38,9 +38,12 @@
   BaseMemoryLib
   PeimEntryPoint
   DebugLib
+  PeiServicesLib
+  TimerLib
 
 [Ppis]
   gPeiUsbControllerPpiGuid                      # PPI ALWAYS_PRODUCED
+  gPeiUsb2HostControllerPpiGuid                 # NOTIFY
 
 [FeaturePcd]
   gEfiQuarkSCSocIdTokenSpaceGuid.PcdEhciRecoveryEnabled

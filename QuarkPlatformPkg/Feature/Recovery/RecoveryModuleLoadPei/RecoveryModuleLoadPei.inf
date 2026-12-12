@@ -1,0 +1,66 @@
+## @file
+#  Quark recovery module.
+#
+#  Produces EFI_PEI_RECOVERY_MODULE_PPI. In BOOT_IN_RECOVERY_MODE DxeIpl calls
+#  it to load the system firmware update capsule from a recovery device (the
+#  FAT file PcdRecoveryFileName on a USB disk). The capsule is authenticated
+#  with the same PKCS7 certificates as FmpDxe. The firmware volumes of the
+#  image in it are published from memory, so DXE runs from the capsule, and
+#  the capsule is handed to DXE, where BDS applies it through FmpDxe.
+#
+#  Copyright (c) 2016 - 2019, Intel Corporation. All rights reserved.<BR>
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = RecoveryModuleLoadPei
+  FILE_GUID                      = 12CF1E50-995E-4806-9665-E7968973BD8A
+  MODULE_TYPE                    = PEIM
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = RecoveryModuleLoadPeiEntry
+
+[Sources]
+  RecoveryModuleLoadPei.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  FmpDevicePkg/FmpDevicePkg.dec
+  QuarkSocPkg/QuarkSocPkg.dec
+  QuarkPlatformPkg/QuarkPlatformPkg.dec
+
+[LibraryClasses]
+  PeimEntryPoint
+  PeiServicesLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  HobLib
+  MemoryAllocationLib
+  PcdLib
+  FmpAuthenticationLib
+  ResetSystemLib
+  TimerLib
+
+[Ppis]
+  gEfiPeiRecoveryModulePpiGuid            ## PRODUCES
+  gEfiPeiDeviceRecoveryModulePpiGuid      ## CONSUMES
+
+[Guids]
+  gEfiFmpCapsuleGuid                      ## CONSUMES ## GUID
+
+[Pcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSystemFmpCapsuleImageTypeIdGuid   ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdRecoveryFileName                  ## CONSUMES
+  gFmpDevicePkgTokenSpaceGuid.PcdFmpDevicePkcs7CertBufferXdr          ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashAreaBaseAddress                ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashAreaSize                       ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvPayloadBase                  ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvPayloadSize                  ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvMainBase                     ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvMainSize                     ## CONSUMES
+
+[Depex]
+  gEfiPeiMemoryDiscoveredPpiGuid AND gEfiPeiBootInRecoveryModePpiGuid

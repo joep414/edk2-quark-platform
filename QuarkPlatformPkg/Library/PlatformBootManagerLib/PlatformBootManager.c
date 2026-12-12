@@ -788,11 +788,14 @@ PlatformBootManagerBeforeConsole (
   BootMode = GetBootModeHob();
   switch (BootMode) {
   case BOOT_ON_FLASH_UPDATE:
+  case BOOT_IN_RECOVERY_MODE:
+    //
+    // In recovery mode the capsule comes from the recovery module in PEI,
+    // which loaded it from QUARKREC.CAP and booted DXE from it.
+    //
     DEBUG((DEBUG_INFO, "ProcessCapsules Before EndOfDxe ......\n"));
     Status = ProcessCapsules ();
     DEBUG((DEBUG_INFO, "ProcessCapsules %r\n", Status));
-    break;
-  case BOOT_IN_RECOVERY_MODE:
     break;
   case BOOT_ASSUMING_NO_CONFIGURATION_CHANGES:
   case BOOT_WITH_MINIMAL_CONFIGURATION:
@@ -897,6 +900,7 @@ PlatformBootManagerAfterConsole (
     break;
 
   case BOOT_ON_FLASH_UPDATE:
+  case BOOT_IN_RECOVERY_MODE:
     if (FeaturePcdGet(PcdSupportUpdateCapsuleReset)) {
       EfiBootManagerConnectAll ();
       EfiBootManagerRefreshAllBootOption ();
@@ -911,6 +915,17 @@ PlatformBootManagerAfterConsole (
       DEBUG((DEBUG_INFO, "ProcessCapsules After ConnectAll ......\n"));
       Status = ProcessCapsulesQuietly ();
       DEBUG((DEBUG_INFO, "ProcessCapsules %r\n", Status));
+    }
+
+    //
+    // A successful recovery resets the board, so reaching here means the
+    // flash was not rewritten. This boot runs from the recovery capsule in
+    // memory.
+    //
+    if (BootMode == BOOT_IN_RECOVERY_MODE) {
+      Print (L"\r\nRecovery: the system firmware could not be written to flash.\r\n");
+      Print (L"Running the firmware from the recovery capsule in memory.\r\n");
+      Print (L"Retry with CapsuleApp, or reflash the board with a SPI programmer.\r\n\r\n");
     }
 
     //

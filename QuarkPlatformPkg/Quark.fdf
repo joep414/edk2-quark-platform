@@ -336,6 +336,18 @@ INF  QuarkSocPkg/QuarkNorthCluster/Smm/Pei/SmmControlPei/SmmControlPei.inf
 INF  QuarkPlatformPkg/Platform/Pei/PlatformInit/PlatformEarlyInit.inf
 INF  MdeModulePkg/Universal/PcatSingleSegmentPciCfg2Pei/PcatSingleSegmentPciCfg2Pei.inf
 INF  MdeModulePkg/Core/DxeIplPeim/DxeIpl.inf
+
+!if $(RECOVERY_ENABLE)
+#
+# Recovery modules, compressed. PEI only expands them in recovery mode.
+#
+FILE FV_IMAGE = 1E9D7604-EF45-46a0-BD8A-71AC78C17AC1 {
+  SECTION PEI_DEPEX_EXP = {gEfiPeiMemoryDiscoveredPpiGuid AND gEfiPeiBootInRecoveryModePpiGuid}
+  SECTION GUIDED A31280AD-481E-41B6-95E8-127F4C984779 {    # TIANO COMPRESS GUID
+    SECTION FV_IMAGE = FVRECOVERY_COMPONENTS
+  }
+}
+!endif
 INF  UefiCpuPkg/PiSmmCommunication/PiSmmCommunicationPei.inf
 INF  UefiCpuPkg/Universal/Acpi/S3Resume2Pei/S3Resume2Pei.inf
 INF  QuarkSocPkg/QuarkNorthCluster/Library/CpuMpPei/CpuMpPei.inf
@@ -344,16 +356,6 @@ INF  SecurityPkg/Tcg/Tcg2Config/Tcg2ConfigPei.inf
 INF  SecurityPkg/Tcg/TcgPei/TcgPei.inf
 !endif
 
-!if $(RECOVERY_ENABLE)
-FILE FV_IMAGE = 1E9D7604-EF45-46a0-BD8A-71AC78C17AC1 {
-  SECTION PEI_DEPEX_EXP = {gEfiPeiMemoryDiscoveredPpiGuid AND gEfiPeiBootInRecoveryModePpiGuid}
-  SECTION GUIDED A31280AD-481E-41B6-95E8-127F4C984779 {    # TIANO COMPRESS GUID
-    SECTION FV_IMAGE = FVRECOVERY_COMPONENTS
-  }
-}
-!endif
-
-!if $(RECOVERY_ENABLE)
 
 ################################################################################
 #
@@ -363,6 +365,13 @@ FILE FV_IMAGE = 1E9D7604-EF45-46a0-BD8A-71AC78C17AC1 {
 # device file.  This section also defines order the components and modules are positioned
 # within the image.  The [FV] section consists of define statements, set statements and
 # module statements.
+#
+################################################################################
+!if $(RECOVERY_ENABLE)
+################################################################################
+#
+# Recovery modules: USB disk access through EHCI, FAT, and the module that
+# loads and authenticates the recovery capsule (QUARKREC.CAP).
 #
 ################################################################################
 [FV.FVRECOVERY_COMPONENTS]
@@ -386,25 +395,13 @@ READ_LOCK_STATUS   = TRUE
 
 INF  QuarkSocPkg/QuarkSouthCluster/Usb/Common/Pei/UsbPei.inf
 INF  MdeModulePkg/Bus/Pci/EhciPei/EhciPei.inf
-#INF  QuarkSocPkg/QuarkSouthCluster/Usb/Ohci/Pei/OhciPei.inf
 INF  MdeModulePkg/Bus/Usb/UsbBusPei/UsbBusPei.inf
 INF  MdeModulePkg/Bus/Usb/UsbBotPei/UsbBotPei.inf
 INF  FatPkg/FatPei/FatPei.inf
-INF  MdeModulePkg/Universal/Disk/CdExpressPei/CdExpressPei.inf
-INF  SignedCapsulePkg/Universal/RecoveryModuleLoadPei/RecoveryModuleLoadPei.inf
+INF  QuarkPlatformPkg/Feature/Recovery/RecoveryModuleLoadPei/RecoveryModuleLoadPei.inf
 
 !endif
 
-################################################################################
-#
-# FV Section
-#
-# [FV] section is used to define what components or modules are placed within a flash
-# device file.  This section also defines order the components and modules are positioned
-# within the image.  The [FV] section consists of define statements, set statements and
-# module statements.
-#
-################################################################################
 [FV.FVMAIN]
 BlockSize          = $(FLASH_BLOCKSIZE)
 FvAlignment        = 16

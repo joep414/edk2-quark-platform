@@ -22,7 +22,8 @@
 #   recovery boot mode.
 #  4. Set MTRR for PEI
 #  5. Create FV HOB and Flash HOB
-#  6. Install RecoveryModule and AtaController PPI if on recovery boot mode.
+#  6. Install AtaController PPI if on recovery boot mode. The recovery
+#     module itself is QuarkPlatformPkg/Feature/Recovery/RecoveryModuleLoadPei.
 #
 #  This PEIM does not have any register access directly, it depends on
 #  IntelQNCLib, QNCAccess libraries to access Chipset
@@ -31,7 +32,6 @@
 #  Platform.c - Provide main flow and entrypoint of PEIM.
 #  MemoryCallback.c - Includes a memory call back function notified when
 #     MRC is done.
-#  Recovery.c - provides the platform recoveyr functionality.
 #  MrcWrapper.c - Contains the logic to call MRC PPI and do Framework
 #     memory specific stuff like build memory map, build
 #     resource description hob for DXE phase,etc.
@@ -57,7 +57,6 @@
 #
 
 [Sources]
-  Generic/Recovery.c
   PlatformErratas.c
   MrcWrapper.c
   MrcWrapper.h
@@ -124,8 +123,6 @@
   gEfiPeiMemoryDiscoveredPpiGuid                # PPI ALWAYS_PRODUCED
   gPeiAtaControllerPpiGuid                      # PPI SOMETIMES_PRODUCED
   gEfiPeiStallPpiGuid                           # PPI ALWAYS_PRODUCED
-  gEfiPeiDeviceRecoveryModulePpiGuid            # PPI SOMETIMES_CONSUMED
-  gEfiPeiRecoveryModulePpiGuid                  # PPI SOMETIMES_PRODUCED
   gEfiPeiResetPpiGuid                           # PPI ALWAYS_PRODUCED
   gEfiPeiReadOnlyVariable2PpiGuid               # PPI ALWAYS_CONSUMED
   gEfiPeiBootInRecoveryModePpiGuid              # PPI SOMETIMES_PRODUCED
@@ -136,10 +133,6 @@
   gPeiCapsulePpiGuid                            # PPI ALWAYS_CONSUMED
 
 [FeaturePcd]
-  gEfiMdeModulePkgTokenSpaceGuid.PcdRecoveryOnFatUsbDisk
-  gEfiMdeModulePkgTokenSpaceGuid.PcdRecoveryOnDataCD
-  gEfiMdeModulePkgTokenSpaceGuid.PcdRecoveryOnFatFloppyDisk
-  gEfiMdeModulePkgTokenSpaceGuid.PcdRecoveryOnIdeDisk
   gQuarkPlatformTokenSpaceGuid.WaitIfResetDueToError
 
 [Pcd]

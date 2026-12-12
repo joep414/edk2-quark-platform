@@ -9,7 +9,6 @@
 #include <Guid/HiiPlatformSetupFormset.h>
 
 #define FORM_ID_CSM_SETTINGS  1
-#define QUESTION_RETRY_GOP    0x1001
 
 formset
   guid      = QUARK_CSM_SETTINGS_GUID,
@@ -25,21 +24,30 @@ formset
   form formid = FORM_ID_CSM_SETTINGS,
     title = STRING_TOKEN(STR_CSM_SETTINGS_TITLE);
 
-    oneof varid = CsmSettings.CsmEnable,
-      prompt = STRING_TOKEN(STR_CSM_ENABLE),
-      help = STRING_TOKEN(STR_CSM_ENABLE_HELP),
+    oneof varid = CsmSettings.CsmSupport,
+      prompt = STRING_TOKEN(STR_CSM_SUPPORT),
+      help = STRING_TOKEN(STR_CSM_SUPPORT_HELP),
       flags = RESET_REQUIRED,
-      option text = STRING_TOKEN(STR_DISABLED), value = 0, flags = DEFAULT;
-      option text = STRING_TOKEN(STR_ENABLED), value = 1, flags = 0;
+      option text = STRING_TOKEN(STR_ENABLED), value = 1, flags = DEFAULT;
+      option text = STRING_TOKEN(STR_DISABLED), value = 0, flags = 0;
     endoneof;
 
-    oneof varid = CsmSettings.VideoRom,
-      prompt = STRING_TOKEN(STR_VIDEO_ROM),
-      help = STRING_TOKEN(STR_VIDEO_ROM_HELP),
-      flags = RESET_REQUIRED,
-      option text = STRING_TOKEN(STR_VIDEO_ROM_AUTO), value = 2, flags = DEFAULT;
-      option text = STRING_TOKEN(STR_VIDEO_ROM_GOP), value = 0, flags = 0;
-      option text = STRING_TOKEN(STR_VIDEO_ROM_VBIOS), value = 1, flags = 0;
-    endoneof;
+    grayoutif ideqval CsmSettings.CsmSupport == 0;
+      oneof varid = CsmSettings.BootFilter,
+        prompt = STRING_TOKEN(STR_BOOT_FILTER),
+        help = STRING_TOKEN(STR_BOOT_FILTER_HELP),
+        flags = RESET_REQUIRED,
+        option text = STRING_TOKEN(STR_BOOT_FILTER_BOTH), value = 0, flags = DEFAULT;
+        option text = STRING_TOKEN(STR_BOOT_FILTER_UEFI), value = 1, flags = 0;
+      endoneof;
+
+      oneof varid = CsmSettings.VideoOpRom,
+        prompt = STRING_TOKEN(STR_VIDEO_OPROM),
+        help = STRING_TOKEN(STR_VIDEO_OPROM_HELP),
+        flags = RESET_REQUIRED,
+        option text = STRING_TOKEN(STR_VIDEO_OPROM_UEFI), value = 0, flags = DEFAULT;
+        option text = STRING_TOKEN(STR_VIDEO_OPROM_LEGACY), value = 1, flags = 0;
+      endoneof;
+    endif;
   endform;
 endformset;

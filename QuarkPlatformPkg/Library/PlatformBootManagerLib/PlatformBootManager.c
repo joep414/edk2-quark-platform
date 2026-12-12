@@ -243,6 +243,135 @@ UpdateGraphicConOut (
   }
 }
 
+#define CSM_VIDEO_MAX_ROM_DRIVERS  8
+
+/**
+  Give a VGA card its UEFI driver when its VBIOS produced no display.
+
+  Under the Legacy video OpROM policy DenyOptionRomEfiImageLib keeps the
+  card's option ROM EFI driver from loading, so BiosVideoDxe drives the card
+  through its VBIOS. If that fails, for example because the VBIOS does not
+  run on this platform, the screen would stay blank. Instead, mark the card
+  with gQuarkCsmVideoEfiOpRomAllowedGuid, which the security handler accepts
+  for that card only, load and start the EFI drivers in its ROM, and connect
+  the card again with those drivers tried first.
+
+  Call after all drivers have been connected.
+**/
+STATIC
+VOID
+CsmVideoGopFallback (
+  VOID
+  )
+{
+  QUARK_CSM_SETTINGS                       Settings;
+  EFI_HANDLE                               Controller;
+  EFI_PCI_IO_PROTOCOL                      *PciIo;
+  EFI_DEVICE_PATH_PROTOCOL                 *PciDevicePath;
+  EFI_DEVICE_PATH_PROTOCOL                 *GopDevicePath;
+  EFI_DEVICE_PATH_PROTOCOL                 *ImagePath;
+  MEDIA_RELATIVE_OFFSET_RANGE_DEVICE_PATH  Node;
+  EFI_PCI_EXPANSION_ROM_HEADER             *Header;
+  EFI_HANDLE                               ImageHandle;
+  EFI_HANDLE                               Drivers[CSM_VIDEO_MAX_ROM_DRIVERS + 1];
+  UINT64                                   Offset;
+  UINT64                                   Size;
+  UINTN                                    Started;
+  EFI_STATUS                               Status;
+
+  CsmVideoGetSettings (&Settings);
+  if ((Settings.CsmSupport == 0) || (Settings.VideoOpRom != QUARK_CSM_VIDEO_OPROM_LEGACY)) {
+    return;
+  }
+
+  Controller = GetGraphicsController ();
+  if (Controller == NULL) {
+    return;
+  }
+
+  GopDevicePath = EfiBootManagerGetGopDevicePath (Controller);
+  if (GopDevicePath != NULL) {
+    FreePool (GopDevicePath);
+    return;
+  }
+
+  if (EFI_ERROR (gBS->HandleProtocol (Controller, &gEfiPciIoProtocolGuid, (VOID **)&PciIo)) ||
+      EFI_ERROR (gBS->HandleProtocol (Controller, &gEfiDevicePathProtocolGuid, (VOID **)&PciDevicePath)) ||
+      !CsmVideoIsDisplay (PciIo))
+  {
+    return;
+  }
+
+  Offset = 0;
+  if (!CsmVideoFindRomImage (PciIo, PCI_CODE_TYPE_EFI_IMAGE, &Offset, &Size)) {
+    DEBUG ((DEBUG_WARN, "CsmVideoPolicy: VBIOS gave no display and the option ROM has no EFI driver\n"));
+    return;
+  }
+
+  DEBUG ((DEBUG_WARN, "CsmVideoPolicy: VBIOS gave no display, starting the option ROM EFI driver\n"));
+  Status = gBS->InstallProtocolInterface (
+                  &Controller,
+                  &gQuarkCsmVideoEfiOpRomAllowedGuid,
+                  EFI_NATIVE_INTERFACE,
+                  NULL
+                  );
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  //
+  // Load each EFI driver image of the ROM through the device path PciBusDxe
+  // uses, <PCI device>/Offset(start,end); PciBusDxe's LoadFile2 serves the
+  // image. The drivers are then passed to ConnectController() explicitly:
+  // PciBusDxe's own driver override matches loaded images by exact device
+  // path, and its recorded path need not match this one byte for byte.
+  //
+  Started = 0;
+  for (Offset = 0;
+       (Started < CSM_VIDEO_MAX_ROM_DRIVERS) &&
+       CsmVideoFindRomImage (PciIo, PCI_CODE_TYPE_EFI_IMAGE, &Offset, &Size);
+       Offset += Size)
+  {
+    Header = (EFI_PCI_EXPANSION_ROM_HEADER *)((UINT8 *)PciIo->RomImage + Offset);
+    if (Header->EfiSubsystem == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
+      continue;
+    }
+
+    ZeroMem (&Node, sizeof (Node));
+    Node.Header.Type    = MEDIA_DEVICE_PATH;
+    Node.Header.SubType = MEDIA_RELATIVE_OFFSET_RANGE_DP;
+    SetDevicePathNodeLength (&Node.Header, sizeof (Node));
+    Node.StartingOffset = Offset;
+    Node.EndingOffset   = Offset + Size - 1;
+
+    ImagePath = AppendDevicePathNode (PciDevicePath, &Node.Header);
+    if (ImagePath == NULL) {
+      continue;
+    }
+
+    ImageHandle = NULL;
+    Status      = gBS->LoadImage (FALSE, gImageHandle, ImagePath, NULL, 0, &ImageHandle);
+    FreePool (ImagePath);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_WARN, "CsmVideoPolicy: option ROM image at 0x%lx not loaded: %r\n", Offset, Status));
+      continue;
+    }
+
+    Status = gBS->StartImage (ImageHandle, NULL, NULL);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_WARN, "CsmVideoPolicy: option ROM image at 0x%lx failed to start: %r\n", Offset, Status));
+      continue;
+    }
+
+    Drivers[Started++] = ImageHandle;
+  }
+
+  if (Started != 0) {
+    Drivers[Started] = NULL;
+    gBS->ConnectController (Controller, Drivers, NULL, TRUE);
+  }
+}
+
 /**
   Return the index of the load option in the load option array.
 
@@ -590,7 +719,7 @@ PlatformBootManagerBeforeConsole (
   MemoryTest(Level);
 
   UpdateConsoleVars ();
-  PlatformVideoFallback ();
+  CsmVideoGopFallback ();
   UpdateGraphicConOut ();
   PlatformSetNativeResolution ();
 

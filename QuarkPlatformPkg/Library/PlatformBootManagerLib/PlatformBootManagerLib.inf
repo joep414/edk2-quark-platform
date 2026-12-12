@@ -23,7 +23,6 @@
 
 [Sources]
   PlatformData.c
-  VideoFallback.c
   NativeResolution.c
   PlatformBootManager.c
   PlatformBootManager.h
@@ -76,7 +75,7 @@
   gEfiEndOfDxeEventGroupGuid
   gEfiGlobalVariableGuid
   gUefiShellFileGuid
-  gEfiLegacyBiosGuid
+  gQuarkCsmVideoEfiOpRomAllowedGuid
 
 [Pcd]
   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut

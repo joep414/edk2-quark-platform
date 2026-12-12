@@ -1,5 +1,5 @@
 /** @file
-  Video option ROM policy (UEFI GOP vs legacy VBIOS fallback).
+  Access to the CSM settings (see Guid/CsmSettings.h).
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -7,13 +7,7 @@
 #include <Uefi.h>
 #include <IndustryStandard/Pci.h>
 #include <Library/CsmVideoPolicyLib.h>
-#include <Library/BaseMemoryLib.h>
-#include <Library/DebugLib.h>
-#include <Library/MemoryAllocationLib.h>
-#include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
-
-#define ROM_IMAGE_UNIT  512
 
 VOID
 EFIAPI
@@ -33,11 +27,26 @@ CsmVideoGetSettings (
                     Settings
                     );
   if (EFI_ERROR (Status) || (DataSize != sizeof (*Settings)) ||
-      (Settings->CsmEnable > 1) || (Settings->VideoRom > QUARK_CSM_VIDEO_ROM_MAX))
+      (Settings->CsmSupport > 1) ||
+      (Settings->BootFilter > QUARK_CSM_BOOT_FILTER_MAX) ||
+      (Settings->VideoOpRom > QUARK_CSM_VIDEO_OPROM_MAX))
   {
-    Settings->CsmEnable = QUARK_CSM_DEFAULT_ENABLE;
-    Settings->VideoRom  = QUARK_CSM_DEFAULT_VIDEO_ROM;
+    Settings->CsmSupport = QUARK_CSM_DEFAULT_SUPPORT;
+    Settings->BootFilter = QUARK_CSM_DEFAULT_BOOT_FILTER;
+    Settings->VideoOpRom = QUARK_CSM_DEFAULT_VIDEO_OPROM;
   }
+}
+
+BOOLEAN
+EFIAPI
+CsmVideoCsmSupportEnabled (
+  VOID
+  )
+{
+  QUARK_CSM_SETTINGS  Settings;
+
+  CsmVideoGetSettings (&Settings);
+  return (BOOLEAN)(Settings.CsmSupport != 0);
 }
 
 BOOLEAN
@@ -49,7 +58,8 @@ CsmVideoLegacyBootEnabled (
   QUARK_CSM_SETTINGS  Settings;
 
   CsmVideoGetSettings (&Settings);
-  return (BOOLEAN)(Settings.CsmEnable != 0);
+  return (BOOLEAN)((Settings.CsmSupport != 0) &&
+                   (Settings.BootFilter == QUARK_CSM_BOOT_FILTER_UEFI_AND_LEGACY));
 }
 
 BOOLEAN
@@ -65,250 +75,75 @@ CsmVideoIsDisplay (
   }
 
   //
-  // VGA-compatible controllers only (class 03, subclass 00): these are the
-  // devices BiosVideoDxe can drive and the platform boot manager uses as
-  // the graphics console.
+  // Only a VGA-compatible controller has a VBIOS the CSM can use as the
+  // display. Other display classes (3D controller, other) keep their EFI
+  // driver.
   //
-  return (BOOLEAN)((ClassCode[2] == PCI_CLASS_DISPLAY) && (ClassCode[1] == PCI_CLASS_DISPLAY_VGA));
+  return (BOOLEAN)((ClassCode[2] == PCI_CLASS_DISPLAY) &&
+                   (ClassCode[1] == PCI_CLASS_DISPLAY_VGA));
 }
 
-/**
-  Walk the images of an option ROM. Returns TRUE if any image matches the
-  requested code type (and, for EFI images, is a native boot service
-  driver).
-**/
-STATIC
 BOOLEAN
-RomHasImage (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo,
-  IN UINT8                CodeType
+EFIAPI
+CsmVideoFindRomImage (
+  IN     EFI_PCI_IO_PROTOCOL  *PciIo,
+  IN     UINT8                CodeType,
+  IN OUT UINT64               *Offset,
+  OUT    UINT64               *Size
   )
 {
-  UINT8                                *Rom;
-  UINTN                                RomSize;
-  UINTN                                Offset;
-  PCI_EXPANSION_ROM_HEADER             *Header;
-  EFI_PCI_EXPANSION_ROM_HEADER         *EfiHeader;
-  PCI_DATA_STRUCTURE                   *Pcir;
-  UINTN                                ImageSize;
+  UINT8                     *Rom;
+  UINT64                    RomSize;
+  UINT64                    Current;
+  UINT64                    ImageSize;
+  PCI_EXPANSION_ROM_HEADER  *Header;
+  PCI_DATA_STRUCTURE        *Pcir;
 
-  Rom     = (UINT8 *)PciIo->RomImage;
-  RomSize = (UINTN)PciIo->RomSize;
-  if ((Rom == NULL) || (RomSize == 0)) {
+  Rom     = PciIo->RomImage;
+  RomSize = PciIo->RomSize;
+  if (Rom == NULL) {
     return FALSE;
   }
 
-  Offset = 0;
-  while (Offset + sizeof (PCI_EXPANSION_ROM_HEADER) <= RomSize) {
-    Header = (PCI_EXPANSION_ROM_HEADER *)(Rom + Offset);
+  //
+  // The images are chained, so the walk always starts at the beginning of
+  // the ROM. A malformed chain ends it.
+  //
+  for (Current = 0; Current + sizeof (PCI_EXPANSION_ROM_HEADER) <= RomSize; Current += ImageSize) {
+    Header = (PCI_EXPANSION_ROM_HEADER *)(Rom + Current);
     if (Header->Signature != PCI_EXPANSION_ROM_HEADER_SIGNATURE) {
-      break;
+      return FALSE;
     }
 
     if ((Header->PcirOffset == 0) ||
-        (Offset + Header->PcirOffset + sizeof (PCI_DATA_STRUCTURE) > RomSize))
+        (Current + Header->PcirOffset + sizeof (PCI_DATA_STRUCTURE) > RomSize))
     {
-      break;
+      return FALSE;
     }
 
-    Pcir = (PCI_DATA_STRUCTURE *)(Rom + Offset + Header->PcirOffset);
+    Pcir = (PCI_DATA_STRUCTURE *)(Rom + Current + Header->PcirOffset);
     if (Pcir->Signature != PCI_DATA_STRUCTURE_SIGNATURE) {
-      break;
+      return FALSE;
     }
 
-    if (Pcir->CodeType == CodeType) {
-      if (CodeType != PCI_CODE_TYPE_EFI_IMAGE) {
-        return TRUE;
-      }
-
-      EfiHeader = (EFI_PCI_EXPANSION_ROM_HEADER *)Header;
-      if (EFI_IMAGE_MACHINE_TYPE_SUPPORTED (EfiHeader->EfiMachineType) &&
-          (EfiHeader->EfiSubsystem == EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER))
-      {
-        return TRUE;
-      }
+    ImageSize = (UINT64)Pcir->ImageLength * 512;
+    if ((ImageSize == 0) || (Current + ImageSize > RomSize)) {
+      return FALSE;
     }
 
-    ImageSize = (UINTN)Pcir->ImageLength * ROM_IMAGE_UNIT;
-    if (((Pcir->Indicator & 0x80) != 0) || (ImageSize == 0)) {
-      break;
+    if ((Current >= *Offset) && (Pcir->CodeType == CodeType)) {
+      *Offset = Current;
+      *Size   = ImageSize;
+      return TRUE;
     }
 
-    Offset += ImageSize;
+    //
+    // Bit 7 of the indicator marks the last image in the ROM.
+    //
+    if ((Pcir->Indicator & BIT7) != 0) {
+      return FALSE;
+    }
   }
 
   return FALSE;
-}
-
-BOOLEAN
-EFIAPI
-CsmVideoRomHasLegacyImage (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo
-  )
-{
-  return RomHasImage (PciIo, PCI_CODE_TYPE_PCAT_IMAGE);
-}
-
-BOOLEAN
-EFIAPI
-CsmVideoRomHasEfiDriver (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo
-  )
-{
-  return RomHasImage (PciIo, PCI_CODE_TYPE_EFI_IMAGE);
-}
-
-/**
-  Fill the identity part of a GOP state record for this device's ROM.
-**/
-STATIC
-EFI_STATUS
-GetRomKey (
-  IN  EFI_PCI_IO_PROTOCOL        *PciIo,
-  OUT QUARK_CSM_VIDEO_GOP_STATE  *Key
-  )
-{
-  EFI_STATUS  Status;
-  UINT16      Ids[2];
-  UINT32      Crc;
-
-  if ((PciIo->RomImage == NULL) || (PciIo->RomSize == 0)) {
-    return EFI_NOT_FOUND;
-  }
-
-  Status = PciIo->Pci.Read (PciIo, EfiPciIoWidthUint16, PCI_VENDOR_ID_OFFSET, 2, Ids);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  Status = gBS->CalculateCrc32 (PciIo->RomImage, (UINTN)PciIo->RomSize, &Crc);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  ZeroMem (Key, sizeof (*Key));
-  Key->VendorId = Ids[0];
-  Key->DeviceId = Ids[1];
-  Key->RomCrc32 = Crc;
-  return EFI_SUCCESS;
-}
-
-UINT8
-EFIAPI
-CsmVideoGetGopState (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo
-  )
-{
-  QUARK_CSM_VIDEO_GOP_STATE  Key;
-  QUARK_CSM_VIDEO_GOP_STATE  Stored;
-  UINTN                      DataSize;
-  EFI_STATUS                 Status;
-
-  if (EFI_ERROR (GetRomKey (PciIo, &Key))) {
-    return QUARK_CSM_GOP_STATE_NONE;
-  }
-
-  DataSize = sizeof (Stored);
-  Status   = gRT->GetVariable (
-                    QUARK_CSM_VIDEO_GOP_STATE_NAME,
-                    &gQuarkCsmSettingsGuid,
-                    NULL,
-                    &DataSize,
-                    &Stored
-                    );
-  if (EFI_ERROR (Status) || (DataSize != sizeof (Stored)) ||
-      (Stored.VendorId != Key.VendorId) || (Stored.DeviceId != Key.DeviceId) ||
-      (Stored.RomCrc32 != Key.RomCrc32) || (Stored.State > QUARK_CSM_GOP_STATE_BAD))
-  {
-    return QUARK_CSM_GOP_STATE_NONE;
-  }
-
-  return Stored.State;
-}
-
-EFI_STATUS
-EFIAPI
-CsmVideoSetGopState (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo,
-  IN UINT8                State
-  )
-{
-  QUARK_CSM_VIDEO_GOP_STATE  Key;
-  EFI_STATUS                 Status;
-
-  Status = GetRomKey (PciIo, &Key);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-
-  Key.State = State;
-  DEBUG ((
-    DEBUG_INFO,
-    "CsmVideoPolicy: %04x:%04x ROM CRC %08x GOP state -> %u\n",
-    Key.VendorId,
-    Key.DeviceId,
-    Key.RomCrc32,
-    State
-    ));
-  return gRT->SetVariable (
-                QUARK_CSM_VIDEO_GOP_STATE_NAME,
-                &gQuarkCsmSettingsGuid,
-                EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
-                sizeof (Key),
-                &Key
-                );
-}
-
-BOOLEAN
-EFIAPI
-CsmVideoDeviceNeedsVbios (
-  IN EFI_PCI_IO_PROTOCOL       *PciIo,
-  IN CONST QUARK_CSM_SETTINGS  *Settings
-  )
-{
-  if (!CsmVideoIsDisplay (PciIo) || !CsmVideoRomHasLegacyImage (PciIo)) {
-    return FALSE;
-  }
-
-  switch (Settings->VideoRom) {
-    case QUARK_CSM_VIDEO_ROM_LEGACY_VBIOS:
-      return TRUE;
-    case QUARK_CSM_VIDEO_ROM_UEFI_GOP:
-      return FALSE;
-    default:
-      return (BOOLEAN)(!CsmVideoRomHasEfiDriver (PciIo) ||
-                       (CsmVideoGetGopState (PciIo) == QUARK_CSM_GOP_STATE_BAD));
-  }
-}
-
-BOOLEAN
-EFIAPI
-CsmVideoAnyDisplayNeedsVbios (
-  VOID
-  )
-{
-  EFI_STATUS           Status;
-  EFI_HANDLE           *Handles;
-  UINTN                HandleCount;
-  UINTN                Index;
-  EFI_PCI_IO_PROTOCOL  *PciIo;
-  QUARK_CSM_SETTINGS   Settings;
-  BOOLEAN              Needed;
-
-  CsmVideoGetSettings (&Settings);
-  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiPciIoProtocolGuid, NULL, &HandleCount, &Handles);
-  if (EFI_ERROR (Status)) {
-    return FALSE;
-  }
-
-  Needed = FALSE;
-  for (Index = 0; Index < HandleCount && !Needed; Index++) {
-    Status = gBS->HandleProtocol (Handles[Index], &gEfiPciIoProtocolGuid, (VOID **)&PciIo);
-    if (!EFI_ERROR (Status)) {
-      Needed = CsmVideoDeviceNeedsVbios (PciIo, &Settings);
-    }
-  }
-
-  FreePool (Handles);
-  return Needed;
 }

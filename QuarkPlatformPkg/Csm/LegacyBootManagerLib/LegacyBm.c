@@ -1965,8 +1965,8 @@ LegacyBmBoot (
   Status = gBS->LocateProtocol (&gEfiLegacyBiosProtocolGuid, NULL, (VOID **)&LegacyBios);
   if (EFI_ERROR (Status) || !CsmVideoLegacyBootEnabled ()) {
     //
-    // If no LegacyBios protocol, or the CSM is only loaded for VBIOS video
-    // (legacy boot disabled in setup), we do not support legacy boot
+    // If no LegacyBios protocol, or the boot option filter is UEFI only,
+    // we do not support legacy boot
     //
     BootOption->Status = EFI_UNSUPPORTED;
     return;

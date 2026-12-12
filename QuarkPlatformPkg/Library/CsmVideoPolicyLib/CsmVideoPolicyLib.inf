@@ -20,10 +20,6 @@
   QuarkPlatformPkg/QuarkPlatformPkg.dec
 
 [LibraryClasses]
-  BaseMemoryLib
-  DebugLib
-  MemoryAllocationLib
-  UefiBootServicesTableLib
   UefiRuntimeServicesTableLib
 
 [Protocols]
@@ -31,4 +27,3 @@
 
 [Guids]
   gQuarkCsmSettingsGuid          ## SOMETIMES_CONSUMES ## Variable:L"CsmSettings"
-                                 ## SOMETIMES_PRODUCES ## Variable:L"CsmVideoGopState"

@@ -35,6 +35,9 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Library/UefiBootManagerLib.h>
+#include <Library/PlatformHelperLib.h>
+#include <Library/CsmVideoPolicyLib.h>
+#include <IndustryStandard/PeImage.h>
 #include <Library/PrintLib.h>
 #include <Library/HobLib.h>
 #include <Library/DxeServicesLib.h>
@@ -70,14 +73,6 @@ extern EFI_GUID gBootMenuFileGuid;
 EFI_STATUS
 MemoryTest (
   IN EXTENDMEM_COVERAGE_LEVEL Level
-  );
-
-/**
-  Fall back to a video card's legacy VBIOS when its UEFI GOP is unusable.
-**/
-VOID
-PlatformVideoFallback (
-  VOID
   );
 
 /**

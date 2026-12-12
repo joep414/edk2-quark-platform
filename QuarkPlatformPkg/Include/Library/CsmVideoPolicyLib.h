@@ -1,19 +1,5 @@
 /** @file
-  Video option ROM policy: when to use a video card's UEFI GOP driver and
-  when to fall back to its legacy VBIOS through the CSM.
-
-  Flow for QUARK_CSM_VIDEO_ROM_AUTO:
-   1. PciBusDxe loads the GOP image from the option ROM. The image
-      verification handler marks the ROM PENDING (first time only), or
-      refuses the image if the ROM is already marked BAD, or if it was left
-      PENDING by the previous boot (the GOP hung or crashed the system).
-   2. LegacyBiosDxe loads the CSM when legacy boot is enabled, or when a
-      display device needs its VBIOS: its ROM has a legacy image and no
-      usable EFI driver, or its GOP is marked BAD.
-   3. The platform boot manager connects the display and checks for a
-      usable GOP. A PENDING ROM becomes GOOD or BAD. With no usable GOP the
-      GOP driver is disconnected and BiosVideoDxe (VBIOS) started instead;
-      if the CSM is not loaded, the system resets once so step 2 loads it.
+  Access to the CSM settings (see Guid/CsmSettings.h).
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -36,6 +22,15 @@ CsmVideoGetSettings (
   );
 
 /**
+  TRUE when the CSM should be installed.
+**/
+BOOLEAN
+EFIAPI
+CsmVideoCsmSupportEnabled (
+  VOID
+  );
+
+/**
   TRUE when legacy boot options should be offered.
 **/
 BOOLEAN
@@ -45,7 +40,7 @@ CsmVideoLegacyBootEnabled (
   );
 
 /**
-  TRUE when PciIo is a VGA-compatible display controller (class 03/00).
+  TRUE when PciIo is a VGA-compatible display controller (class 03, subclass 00).
 **/
 BOOLEAN
 EFIAPI
@@ -54,63 +49,26 @@ CsmVideoIsDisplay (
   );
 
 /**
-  TRUE when the device's option ROM has an x86 legacy (VBIOS) image.
+  Find an image of the given PCI code type in the device's option ROM
+  (PciIo->RomImage).
+
+  @param[in]      PciIo     Device whose option ROM is searched.
+  @param[in]      CodeType  PCI_CODE_TYPE_PCAT_IMAGE (VBIOS) or
+                            PCI_CODE_TYPE_EFI_IMAGE.
+  @param[in, out] Offset    On input, the lowest ROM offset to accept. On
+                            output, the offset of the image found.
+  @param[out]     Size      Length of the image found, in bytes.
+
+  @retval TRUE   An image was found.
+  @retval FALSE  None was found, or the ROM's image chain is malformed.
 **/
 BOOLEAN
 EFIAPI
-CsmVideoRomHasLegacyImage (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo
-  );
-
-/**
-  TRUE when the device's option ROM has an EFI boot service driver this
-  firmware can run (native machine type).
-**/
-BOOLEAN
-EFIAPI
-CsmVideoRomHasEfiDriver (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo
-  );
-
-/**
-  Return the recorded QUARK_CSM_GOP_STATE_* for this device's current
-  option ROM, or QUARK_CSM_GOP_STATE_NONE.
-**/
-UINT8
-EFIAPI
-CsmVideoGetGopState (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo
-  );
-
-/**
-  Record State for this device's current option ROM.
-**/
-EFI_STATUS
-EFIAPI
-CsmVideoSetGopState (
-  IN EFI_PCI_IO_PROTOCOL  *PciIo,
-  IN UINT8                State
-  );
-
-/**
-  TRUE when this display device should be driven by its VBIOS under the
-  given settings (decided before the GOP has been tried this boot).
-**/
-BOOLEAN
-EFIAPI
-CsmVideoDeviceNeedsVbios (
-  IN EFI_PCI_IO_PROTOCOL       *PciIo,
-  IN CONST QUARK_CSM_SETTINGS  *Settings
-  );
-
-/**
-  TRUE when any display device in the system needs its VBIOS, so the CSM
-  must be loaded even with legacy boot disabled.
-**/
-BOOLEAN
-EFIAPI
-CsmVideoAnyDisplayNeedsVbios (
-  VOID
+CsmVideoFindRomImage (
+  IN     EFI_PCI_IO_PROTOCOL  *PciIo,
+  IN     UINT8                CodeType,
+  IN OUT UINT64               *Offset,
+  OUT    UINT64               *Size
   );
 
 #endif

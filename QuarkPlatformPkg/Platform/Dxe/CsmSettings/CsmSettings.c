@@ -20,8 +20,6 @@
 #include <Protocol/DevicePath.h>
 #include <Protocol/HiiConfigAccess.h>
 
-#define QUESTION_RETRY_GOP  0x1001
-
 #pragma pack(1)
 typedef struct {
   VENDOR_DEVICE_PATH          VendorDevicePath;
@@ -70,14 +68,28 @@ CsmSettingsInitializeVariable (
                     );
   if (!EFI_ERROR (Status) &&
       (DataSize == sizeof (Settings)) &&
-      (Settings.CsmEnable <= 1) &&
-      (Settings.VideoRom <= QUARK_CSM_VIDEO_ROM_MAX))
+      (Settings.CsmSupport <= 1) &&
+      (Settings.BootFilter <= QUARK_CSM_BOOT_FILTER_MAX) &&
+      (Settings.VideoOpRom <= QUARK_CSM_VIDEO_OPROM_MAX))
   {
     return EFI_SUCCESS;
   }
 
-  Settings.CsmEnable = QUARK_CSM_DEFAULT_ENABLE;
-  Settings.VideoRom  = QUARK_CSM_DEFAULT_VIDEO_ROM;
+  //
+  // Missing, or written by an older firmware with a different layout: delete
+  // it first, so the write below also succeeds when the old variable has
+  // different attributes (SetVariable refuses an attribute change).
+  //
+  gRT->SetVariable (QUARK_CSM_SETTINGS_NAME, &gQuarkCsmSettingsGuid, 0, 0, NULL);
+
+  //
+  // The GOP pass/fail record of older firmware is no longer used.
+  //
+  gRT->SetVariable (L"CsmVideoGopState", &gQuarkCsmSettingsGuid, 0, 0, NULL);
+
+  Settings.CsmSupport = QUARK_CSM_DEFAULT_SUPPORT;
+  Settings.BootFilter = QUARK_CSM_DEFAULT_BOOT_FILTER;
+  Settings.VideoOpRom = QUARK_CSM_DEFAULT_VIDEO_OPROM;
   return gRT->SetVariable (
                 QUARK_CSM_SETTINGS_NAME,
                 &gQuarkCsmSettingsGuid,
@@ -136,25 +148,7 @@ CsmSettingsCallback (
   OUT EFI_BROWSER_ACTION_REQUEST           *ActionRequest
   )
 {
-  EFI_STATUS  Status;
-
-  if ((Action != EFI_BROWSER_ACTION_CHANGING) || (QuestionId != QUESTION_RETRY_GOP)) {
-    return EFI_UNSUPPORTED;
-  }
-
-  Status = gRT->SetVariable (
-                  QUARK_CSM_VIDEO_GOP_STATE_NAME,
-                  &gQuarkCsmSettingsGuid,
-                  0,
-                  0,
-                  NULL
-                  );
-  if (Status == EFI_NOT_FOUND) {
-    Status = EFI_SUCCESS;
-  }
-
-  DEBUG ((DEBUG_INFO, "CsmSettings: video GOP record cleared: %r\n", Status));
-  return Status;
+  return EFI_UNSUPPORTED;
 }
 
 EFI_STATUS

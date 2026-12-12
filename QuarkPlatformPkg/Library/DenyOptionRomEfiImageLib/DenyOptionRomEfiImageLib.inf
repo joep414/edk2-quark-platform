@@ -35,3 +35,6 @@
 
 [Protocols]
   gEfiPciIoProtocolGuid          ## SOMETIMES_CONSUMES
+
+[Guids]
+  gQuarkCsmVideoEfiOpRomAllowedGuid  ## SOMETIMES_CONSUMES ## Protocol marker

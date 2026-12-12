@@ -827,7 +827,14 @@
       FmpAuthenticationLib|MdeModulePkg/Library/FmpAuthenticationLibNull/FmpAuthenticationLibNull.inf
 !endif
   }
+!if $(GALILEO) == GEN1
+  QuarkPlatformPkg/Logo/GalileoGen1LogoDxe.inf
+!elseif $(GALILEO) == GEN2
+  QuarkPlatformPkg/Logo/GalileoGen2LogoDxe.inf
+!else
   QuarkPlatformPkg/Logo/LogoDxe.inf
+!endif
+  MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
   MdeModulePkg/Application/UiApp/UiApp.inf {
     <LibraryClasses>
       NULL|MdeModulePkg/Library/DeviceManagerUiLib/DeviceManagerUiLib.inf

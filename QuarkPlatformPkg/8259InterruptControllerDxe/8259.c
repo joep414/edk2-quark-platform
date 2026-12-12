@@ -37,6 +37,19 @@ UINT16         mProtectedModeEdgeLevel = 0x0000;
 UINT16         mLegacyModeEdgeLevel;
 
 //
+// CPU Architectural Protocol, once available, and whether the IRQ7/IRQ15
+// spurious interrupt handlers are registered with it.
+//
+STATIC EFI_CPU_ARCH_PROTOCOL  *mCpu;
+STATIC BOOLEAN                mSpuriousHandlersInstalled;
+
+STATIC
+VOID
+Interrupt8259UpdateSpuriousHandlers (
+  VOID
+  );
+
+//
 // Worker Functions
 //
 
@@ -208,6 +221,12 @@ Interrupt8259SetVectorBase (
   IoWrite8 (LEGACY_8259_CONTROL_REGISTER_SLAVE, LEGACY_8259_EOI);
   IoWrite8 (LEGACY_8259_CONTROL_REGISTER_MASTER, LEGACY_8259_EOI);
 
+  //
+  // The legacy INT19 boot moves the PICs to the real mode vector bases
+  // without leaving protected mode.
+  //
+  Interrupt8259UpdateSpuriousHandlers ();
+
   gBS->RestoreTPL (OriginalTpl);
 
   return EFI_SUCCESS;
@@ -345,6 +364,7 @@ Interrupt8259SetMode (
     }
 
     mMode = Mode;
+    Interrupt8259UpdateSpuriousHandlers ();
 
     //
     // Write new legacy mode mask/trigger level
@@ -380,6 +400,7 @@ Interrupt8259SetMode (
     }
 
     mMode = Mode;
+    Interrupt8259UpdateSpuriousHandlers ();
 
     //
     // Write new protected mode mask/trigger level
@@ -566,6 +587,117 @@ Interrupt8259EndOfInterrupt (
   return EFI_SUCCESS;
 }
 
+STATIC VOID  *mCpuArchRegistration;
+
+/**
+  Handle IRQ7 and IRQ15, the lines on which each 8259 reports a spurious
+  interrupt.
+
+  When an IRQ line is asserted and then released before the CPU acknowledges
+  it (for example while the CPU is in SMM), the 8259 still raises INTR and
+  answers the acknowledge with the vector of its lowest priority line. Its
+  in-service bit is not set in that case, so read the ISR to tell a spurious
+  interrupt from a real one. A spurious interrupt must not be acknowledged
+  on the PIC that raised it; a spurious IRQ15 still needs an EOI on the
+  master for the cascade line. Nothing in this firmware uses IRQ7 or IRQ15,
+  so a real interrupt on them is just acknowledged.
+
+  @param[in]  InterruptType  Vector of the interrupt.
+  @param[in]  SystemContext  Processor context, unused.
+
+**/
+STATIC
+VOID
+EFIAPI
+Interrupt8259SpuriousHandler (
+  IN EFI_EXCEPTION_TYPE  InterruptType,
+  IN EFI_SYSTEM_CONTEXT  SystemContext
+  )
+{
+  UINT16   ControlRegister;
+  UINT8    Isr;
+  BOOLEAN  Slave;
+
+  Slave           = (BOOLEAN)(InterruptType == (PROTECTED_MODE_BASE_VECTOR_SLAVE + 7));
+  ControlRegister = Slave ? LEGACY_8259_CONTROL_REGISTER_SLAVE : LEGACY_8259_CONTROL_REGISTER_MASTER;
+
+  IoWrite8 (ControlRegister, LEGACY_8259_OCW3_READ_ISR);
+  Isr = IoRead8 (ControlRegister);
+  IoWrite8 (ControlRegister, LEGACY_8259_OCW3_READ_IRR);
+
+  if ((Isr & BIT7) != 0) {
+    Interrupt8259EndOfInterrupt (&mInterrupt8259, Slave ? Efi8259Irq15 : Efi8259Irq7);
+  } else if (Slave) {
+    IoWrite8 (LEGACY_8259_CONTROL_REGISTER_MASTER, LEGACY_8259_EOI);
+  }
+}
+
+/**
+  Install the IRQ7 and IRQ15 handlers once the CPU Architectural Protocol is
+  available. Without them a spurious interrupt ends in an unhandled
+  exception.
+
+  @param[in]  Event    Protocol notification event.
+  @param[in]  Context  Unused.
+
+**/
+STATIC
+VOID
+EFIAPI
+Interrupt8259CpuArchNotify (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  EFI_STATUS             Status;
+  EFI_CPU_ARCH_PROTOCOL  *Cpu;
+
+  Status = gBS->LocateProtocol (&gEfiCpuArchProtocolGuid, NULL, (VOID **)&Cpu);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  gBS->CloseEvent (Event);
+
+  mCpu = Cpu;
+  Interrupt8259UpdateSpuriousHandlers ();
+}
+
+/**
+  Register or remove the IRQ7/IRQ15 spurious interrupt handlers at the
+  protected mode vectors. They are registered only while the PICs are in
+  protected mode and use the protected mode vector bases. LegacyBiosDxe
+  requires that no handler other than the timer is registered when it
+  enters Legacy16, including the INT19 boot, which moves the vector bases
+  without changing the mode.
+
+**/
+STATIC
+VOID
+Interrupt8259UpdateSpuriousHandlers (
+  VOID
+  )
+{
+  EFI_CPU_INTERRUPT_HANDLER  Handler;
+  EFI_STATUS                 Status;
+  BOOLEAN                    Install;
+
+  Install = (BOOLEAN)((mMode == Efi8259ProtectedMode) &&
+                      (mMasterBase == PROTECTED_MODE_BASE_VECTOR_MASTER) &&
+                      (mSlaveBase == PROTECTED_MODE_BASE_VECTOR_SLAVE));
+
+  if ((mCpu == NULL) || (mSpuriousHandlersInstalled == Install)) {
+    return;
+  }
+
+  Handler = Install ? Interrupt8259SpuriousHandler : NULL;
+  Status  = mCpu->RegisterInterruptHandler (mCpu, PROTECTED_MODE_BASE_VECTOR_MASTER + 7, Handler);
+  ASSERT_EFI_ERROR (Status);
+  Status = mCpu->RegisterInterruptHandler (mCpu, PROTECTED_MODE_BASE_VECTOR_SLAVE + 7, Handler);
+  ASSERT_EFI_ERROR (Status);
+  mSpuriousHandlersInstalled = Install;
+}
+
 /**
   Driver Entry point.
 
@@ -618,5 +750,20 @@ Install8259 (
                   EFI_NATIVE_INTERFACE,
                   &mInterrupt8259
                   );
-  return Status;
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  //
+  // Handle spurious IRQ7/IRQ15 once the CPU driver can install handlers.
+  //
+  EfiCreateProtocolNotifyEvent (
+    &gEfiCpuArchProtocolGuid,
+    TPL_CALLBACK,
+    Interrupt8259CpuArchNotify,
+    NULL,
+    &mCpuArchRegistration
+    );
+
+  return EFI_SUCCESS;
 }

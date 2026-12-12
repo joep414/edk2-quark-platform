@@ -29,10 +29,12 @@
   UefiDriverEntryPoint
   IoLib
   PcdLib
+  UefiLib
 
 [Protocols]
   gEfiLegacy8259ProtocolGuid                    ## PRODUCES
   gEfiPciIoProtocolGuid                         ## SOMETIMES_CONSUMES
+  gEfiCpuArchProtocolGuid                       ## NOTIFY
 
 [Pcd]
   gQuarkPlatformTokenSpaceGuid.Pcd8259LegacyModeMask      ## CONSUMES

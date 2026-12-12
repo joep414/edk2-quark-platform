@@ -227,12 +227,25 @@ InternalLegacyBiosFarCall (
   // If there is, then ASSERT() since that is not compatible with the CSM because
   // interupts other than the Timer interrupt that was disabled above can not be
   // handled properly from real mode.
+  // The 8259 driver's IRQ7/IRQ15 handlers only absorb spurious interrupts and
+  // never run while in Legacy16, so they are not counted.
   //
   DEBUG_CODE_BEGIN ();
   UINTN  Vector;
   UINTN  Count;
+  UINT8  SpuriousVector7;
+  UINT8  SpuriousVector15;
+
+  SpuriousVector7  = 0;
+  SpuriousVector15 = 0;
+  Private->Legacy8259->GetVector (Private->Legacy8259, Efi8259Irq7, &SpuriousVector7);
+  Private->Legacy8259->GetVector (Private->Legacy8259, Efi8259Irq15, &SpuriousVector15);
 
   for (Vector = 0x20, Count = 0; Vector < 0x100; Vector++) {
+    if ((Vector == SpuriousVector7) || (Vector == SpuriousVector15)) {
+      continue;
+    }
+
     Status = Private->Cpu->RegisterInterruptHandler (Private->Cpu, Vector, LegacyBiosNullInterruptHandler);
     if (Status == EFI_ALREADY_STARTED) {
       Count++;

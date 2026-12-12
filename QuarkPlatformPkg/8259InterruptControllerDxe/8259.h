@@ -11,12 +11,14 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include <Protocol/Legacy8259.h>
 #include <Protocol/PciIo.h>
+#include <Protocol/Cpu.h>
 
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/DebugLib.h>
 #include <Library/IoLib.h>
 #include <Library/BaseLib.h>
 #include <Library/PcdLib.h>
+#include <Library/UefiLib.h>
 
 #include <IndustryStandard/Pci.h>
 
@@ -36,6 +38,12 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #define LEGACY_8259_EDGE_LEVEL_TRIGGERED_REGISTER_SLAVE   0x4D1
 
 #define LEGACY_8259_EOI  0x20
+
+//
+// OCW3 commands selecting the register read back from the control port.
+//
+#define LEGACY_8259_OCW3_READ_IRR  0x0A
+#define LEGACY_8259_OCW3_READ_ISR  0x0B
 
 // Protocol Function Prototypes
 

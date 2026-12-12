@@ -1,0 +1,32 @@
+## @file
+#  Debug print error level library with a level owned by the module.
+#
+#  The level starts at PcdDebugPrintErrorLevel. SetDebugPrintErrorLevel()
+#  changes it for the calling module only; nothing is stored, so the change
+#  ends with the boot. BdsDxe uses it to drop DEBUG_INFO while capsules are
+#  applied, when DxeCapsuleLibFmp logs every percent of progress.
+#
+#  Copyright (c) 2026, Quark platform contributors.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = ModuleDebugPrintErrorLevelLib
+  FILE_GUID                      = 02F3ADC2-BFF7-4D4E-BE19-B9609337A936
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = DebugPrintErrorLevelLib
+
+[Sources]
+  ModuleDebugPrintErrorLevelLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  PcdLib
+
+[Pcd]
+  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel  ## CONSUMES

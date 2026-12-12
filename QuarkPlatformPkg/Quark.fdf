@@ -48,11 +48,13 @@
 #                      RMU_BINARY_BASE | RMU Binary                | RMU_BINARY_SIZE
 #                           0x00700000 |                           | 0x00008000
 #                                      +---------------------------+
-#                   PLATFORM_DATA_BASE | PlatformData Binary       | PLATFORM_DATA_SIZE
-#                           0x00710000 |                           | 0x00001000
+#                             VPD_BASE | VPD (PlatformData)        | VPD_SIZE
+#                           0x00708000 |                           | 0x00001000
+#                                      +---------------------------+
+#                                      | (unused)                  |
 #                                      +---------------------------+
 #                FVRECOVERY_IMAGE_BASE | FVRECOVERY Image          | FVRECOVERY_IMAGE_SIZE
-#                             0x720000 |                           | 0x000E0000
+#                           0x00710000 |                           | 0x000F0000
 #                                      +---------------------------+
 
   #
@@ -79,8 +81,8 @@
   #
   # Start PAYLOAD at 4MB into 8MB FLASH
   #
-  DEFINE FLASH_FV_PAYLOAD_BASE                   = 0x00300000
-  DEFINE FLASH_FV_PAYLOAD_SIZE                   = 0x00200000
+  DEFINE FLASH_FV_PAYLOAD_BASE                   = 0x00400000
+  DEFINE FLASH_FV_PAYLOAD_SIZE                   = 0x00100000
 
   #
   # Put FVMAIN between PAYLOAD and RMU Binary
@@ -89,7 +91,7 @@
   DEFINE FLASH_FV_MAIN_SIZE                      = 0x001E0000
 
   #
-  # Place NV Storage just above Platform Data Base
+  # Place NV Storage just above FvMain, below the RMU binary
   #
   DEFINE NVRAM_AREA_VARIABLE_BASE                = $(FLASH_FV_MAIN_BASE) + $(FLASH_FV_MAIN_SIZE)
   DEFINE NVRAM_AREA_SIZE                         = 0x00020000
@@ -108,13 +110,13 @@
   DEFINE RMU_BINARY_SIZE                         = 0x00008000  # HW fixed address, so fixed size
 
   #
-  # Platform Data Base must be 64KB above RMU
+  # VPD (Platform Data) sits directly above the 32 KB RMU binary
   #
   DEFINE VPD_BASE                                = 0x00708000
   DEFINE VPD_SIZE                                = 0x00001000
 
   #
-  # Place FV Recovery above NV Storage
+  # Place FV Recovery (boot block with the reset vector) at the top of flash
   #
   DEFINE FVRECOVERY_IMAGE_SIZE                   = 0x000F0000
   DEFINE FVRECOVERY_IMAGE_BASE                   = $(FLASH_SIZE) - $(FVRECOVERY_IMAGE_SIZE)
@@ -311,11 +313,6 @@ APRIORI PEI {
 #  SEC Phase modules
 ##
 INF  UefiCpuPkg/SecCore/SecCore.inf
-
-!if $(CAPSULE_ENABLE) || $(RECOVERY_ENABLE)
-  # FMP image decriptor
-INF RuleOverride = FMP_IMAGE_DESC QuarkPlatformPkg/Feature/Capsule/SystemFirmwareDescriptor/SystemFirmwareDescriptor.inf
-!endif
 
 INF  MdeModulePkg/Core/Pei/PeiMain.inf
 
@@ -611,22 +608,9 @@ INF  RuleOverride = DRIVER_ACPITABLE SecurityPkg/Tcg/TcgSmm/TcgSmm.inf
 
 !if $(CAPSULE_ENABLE)
 INF  MdeModulePkg/Universal/EsrtFmpDxe/EsrtFmpDxe.inf
-INF  SignedCapsulePkg/Universal/SystemFirmwareUpdate/SystemFirmwareReportDxe.inf
+INF  FILE_GUID = $(FMP_QUARK_SYSTEM) FmpDevicePkg/FmpDxe/FmpDxe.inf
 !endif
 
-!if $(RECOVERY_ENABLE)
-FILE FREEFORM = PCD(gEfiSignedCapsulePkgTokenSpaceGuid.PcdEdkiiRsa2048Sha256TestPublicKeyFileGuid) {
-     SECTION RAW = BaseTools/Source/Python/Rsa2048Sha256Sign/TestSigningPublicKey.bin
-     SECTION UI = "Rsa2048Sha256TestSigningPublicKey"
-     }
-!endif
-
-!if $(CAPSULE_ENABLE)
-FILE FREEFORM = PCD(gEfiSignedCapsulePkgTokenSpaceGuid.PcdEdkiiPkcs7TestPublicKeyFileGuid) {
-     SECTION RAW = BaseTools/Source/Python/Pkcs7Sign/TestRoot.cer
-     SECTION UI = "Pkcs7TestRoot"
-     }
-!endif
 
 ################################################################################
 #
@@ -694,103 +678,11 @@ READ_LOCK_STATUS   = TRUE
 #
 # Shell and Applications
 #
-INF  ShellPkg/Application/Shell/Shell.inf
+#
+# Compressed so the payload fits its original 1 MB slot in the middle of flash.
+#
+INF  RuleOverride = COMPRESSED ShellPkg/Application/Shell/Shell.inf
 
-!if $(CAPSULE_ENABLE) || $(RECOVERY_ENABLE)
-
-[FV.CapsuleDispatchFv]
-FvAlignment        = 16
-ERASE_POLARITY     = 1
-MEMORY_MAPPED      = TRUE
-STICKY_WRITE       = TRUE
-LOCK_CAP           = TRUE
-LOCK_STATUS        = TRUE
-WRITE_DISABLED_CAP = TRUE
-WRITE_ENABLED_CAP  = TRUE
-WRITE_STATUS       = TRUE
-WRITE_LOCK_CAP     = TRUE
-WRITE_LOCK_STATUS  = TRUE
-READ_DISABLED_CAP  = TRUE
-READ_ENABLED_CAP   = TRUE
-READ_STATUS        = TRUE
-READ_LOCK_CAP      = TRUE
-READ_LOCK_STATUS   = TRUE
-
-!if $(CAPSULE_ENABLE)
-INF  SignedCapsulePkg/Universal/SystemFirmwareUpdate/SystemFirmwareUpdateDxe.inf
-!endif
-
-[FV.SystemFirmwareUpdateCargo]
-FvAlignment        = 16
-ERASE_POLARITY     = 1
-MEMORY_MAPPED      = TRUE
-STICKY_WRITE       = TRUE
-LOCK_CAP           = TRUE
-LOCK_STATUS        = TRUE
-WRITE_DISABLED_CAP = TRUE
-WRITE_ENABLED_CAP  = TRUE
-WRITE_STATUS       = TRUE
-WRITE_LOCK_CAP     = TRUE
-WRITE_LOCK_STATUS  = TRUE
-READ_DISABLED_CAP  = TRUE
-READ_ENABLED_CAP   = TRUE
-READ_STATUS        = TRUE
-READ_LOCK_CAP      = TRUE
-READ_LOCK_STATUS   = TRUE
-
-FILE RAW = 14D83A59-A810-4556-8192-1C0A593C065C { # PcdEdkiiSystemFirmwareFileGuid
-    FD = Quark
-  }
-
-FILE RAW = ce57b167-b0e4-41e8-a897-5f4feb781d40 { # gEdkiiSystemFmpCapsuleDriverFvFileGuid
-    FV = CapsuleDispatchFv
-  }
-
-FILE RAW = 812136D3-4D3A-433A-9418-29BB9BF78F6E { # gEdkiiSystemFmpCapsuleConfigFileGuid
-    QuarkPlatformPkg/Feature/Capsule/SystemFirmwareUpdateConfig/SystemFirmwareUpdateConfig.ini
-  }
-
-!endif
-
-!if $(CAPSULE_ENABLE)
-[FmpPayload.FmpPayloadSystemFirmwarePkcs7]
-IMAGE_HEADER_INIT_VERSION = 0x02
-IMAGE_TYPE_ID             = 62af20c0-7016-424a-9bf8-9ccc86584090 # PcdSystemFmpCapsuleImageTypeIdGuid
-IMAGE_INDEX               = 0x1
-HARDWARE_INSTANCE         = 0x0
-MONOTONIC_COUNT           = 0x2
-CERTIFICATE_GUID          = 4AAFD29D-68DF-49EE-8AA9-347D375665A7 # PKCS7
-
-FV = SystemFirmwareUpdateCargo
-
-[Capsule.QuarkFirmwareUpdateCapsuleFmpPkcs7]
-CAPSULE_GUID                = 6dcbd5ed-e82d-4c44-bda1-7194199ad92a # gEfiFmpCapsuleGuid
-CAPSULE_FLAGS               = PersistAcrossReset,InitiateReset
-CAPSULE_HEADER_SIZE         = 0x20
-CAPSULE_HEADER_INIT_VERSION = 0x1
-
-FMP_PAYLOAD = FmpPayloadSystemFirmwarePkcs7
-!endif
-
-!if $(RECOVERY_ENABLE)
-[FmpPayload.FmpPayloadSystemFirmwareRsa2048]
-IMAGE_HEADER_INIT_VERSION = 0x02
-IMAGE_TYPE_ID             = 62af20c0-7016-424a-9bf8-9ccc86584090 # PcdSystemFmpCapsuleImageTypeIdGuid
-IMAGE_INDEX               = 0x1
-HARDWARE_INSTANCE         = 0x0
-MONOTONIC_COUNT           = 0x2
-CERTIFICATE_GUID          = A7717414-C616-4977-9420-844712A735BF # RSA2048SHA256
-
-FV = SystemFirmwareUpdateCargo
-
-[Capsule.QuarkRec]
-CAPSULE_GUID                = 6dcbd5ed-e82d-4c44-bda1-7194199ad92a # gEfiFmpCapsuleGuid
-CAPSULE_FLAGS               = PersistAcrossReset,InitiateReset
-CAPSULE_HEADER_SIZE         = 0x20
-CAPSULE_HEADER_INIT_VERSION = 0x1
-
-FMP_PAYLOAD = FmpPayloadSystemFirmwareRsa2048
-!endif
 
 ################################################################################
 #
@@ -906,6 +798,15 @@ FMP_PAYLOAD = FmpPayloadSystemFirmwareRsa2048
     }
   }
 
+[Rule.Common.UEFI_APPLICATION.COMPRESSED]
+  FILE APPLICATION = $(NAMED_GUID) {
+    COMPRESS PI_STD {
+      PE32      PE32                   $(INF_OUTPUT)/$(MODULE_NAME).efi
+      UI        STRING="$(MODULE_NAME)" Optional
+      VERSION   STRING="$(INF_VERSION)" Optional BUILD_NUM=$(BUILD_NUMBER)
+    }
+  }
+
 [Rule.Common.UEFI_APPLICATION.UI]
   FILE APPLICATION = $(NAMED_GUID) {
     PE32      PE32                     $(INF_OUTPUT)/$(MODULE_NAME).efi
@@ -917,14 +818,5 @@ FMP_PAYLOAD = FmpPayloadSystemFirmwareRsa2048
   FILE FREEFORM = $(NAMED_GUID) {
     RAW ACPI               |.acpi
     RAW ASL                |.aml
-  }
-
-[Rule.Common.PEIM.FMP_IMAGE_DESC]
-  FILE PEIM = $(NAMED_GUID) {
-     RAW BIN                  |.acpi
-     PEI_DEPEX PEI_DEPEX Optional        $(INF_OUTPUT)/$(MODULE_NAME).depex
-     PE32      PE32    Align=4K          $(INF_OUTPUT)/$(MODULE_NAME).efi
-     UI       STRING="$(MODULE_NAME)" Optional
-     VERSION  STRING="$(INF_VERSION)" Optional BUILD_NUM=$(BUILD_NUMBER)
   }
 

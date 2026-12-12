@@ -52,6 +52,57 @@
     DEFINE SOURCE_DEBUG_ENABLE = FALSE
   !endif
 
+  #
+  # System firmware capsule update (FmpDevicePkg).
+  #
+  # FMP_QUARK_SYSTEM is the ESRT/FMP ImageTypeId of the system firmware.
+  # Capsules must be built for this GUID.
+  #
+  # SYSTEM_FIRMWARE_VERSION is the version of this image, as reported in the
+  # ESRT, PcdFirmwareRevision and the SMBIOS BIOS version. The encoding is
+  # 0xMMmmppbb (MAJOR.MINOR.PATCH.BUILD, one byte each).
+  # SYSTEM_FIRMWARE_VERSION_STRING is the same version in dotted form; the
+  # capsule build fails if the two differ.
+  # SYSTEM_FIRMWARE_COMMIT is the git commit of the source tree, with
+  # "-dirty" if it has uncommitted changes. build.sh sets it from git. It is
+  # appended to the version string on the setup front page, in SMBIOS and
+  # in the capsule name (1.0.0.0-0123456789ab-dirty). It does not change
+  # the FMP version, so a capsule built from changed sources at the same
+  # version can still be applied.
+  # SYSTEM_FIRMWARE_RELEASE_DATE (MM/DD/YYYY) is the SMBIOS BIOS release date.
+  # Bump all three in the release commit and tag it vMAJOR.MINOR.PATCH.
+  #
+  # A capsule must carry a version at or above
+  # SYSTEM_FIRMWARE_LOWEST_SUPPORTED_VERSION to be applied. Raise the lowest
+  # supported version to block rollback to images with known issues.
+  #
+  # CAPSULE_PKCS7_CERT_INC is the trusted root certificate for capsule
+  # signatures, in the PcdFmpDevicePkcs7CertBufferXdr .inc format made by
+  # BaseTools/Scripts/BinToPcd.py. The default is the EDK II test root: it
+  # must be replaced for production builds.
+  #
+  # All of these can be overridden with -D on the build command line.
+  #
+  DEFINE FMP_QUARK_SYSTEM                         = 62af20c0-7016-424a-9bf8-9ccc86584090
+  DEFINE SYSTEM_FIRMWARE_VERSION                  = 0x01000000
+  DEFINE SYSTEM_FIRMWARE_VERSION_STRING           = 1.0.0.0
+  DEFINE SYSTEM_FIRMWARE_RELEASE_DATE             = 12/11/2026
+  DEFINE SYSTEM_FIRMWARE_LOWEST_SUPPORTED_VERSION = 0x00000000
+!ifdef SYSTEM_FIRMWARE_COMMIT
+  DEFINE SYSTEM_FIRMWARE_FULL_VERSION             = $(SYSTEM_FIRMWARE_VERSION_STRING)-$(SYSTEM_FIRMWARE_COMMIT)
+!else
+  DEFINE SYSTEM_FIRMWARE_FULL_VERSION             = $(SYSTEM_FIRMWARE_VERSION_STRING)
+!endif
+  DEFINE CAPSULE_PKCS7_CERT_INC                   = BaseTools/Source/Python/Pkcs7Sign/TestRoot.cer.gFmpDevicePkgTokenSpaceGuid.PcdFmpDevicePkcs7CertBufferXdr.inc
+
+  #
+  # Build the signed update capsule after the flash image.
+  # Output: Build/Quark/<TARGET>_<TOOLCHAIN>/Capsules/
+  #
+  !if $(CAPSULE_ENABLE)
+    POSTBUILD                                     = python3 QuarkPlatformPkg/Feature/Capsule/GenerateCapsule/GenCapsule.py
+  !endif
+
 [BuildOptions]
   GCC:RELEASE_*_*_CC_FLAGS             = -DMDEPKG_NDEBUG
   INTEL:RELEASE_*_*_CC_FLAGS           = /D MDEPKG_NDEBUG
@@ -129,7 +180,6 @@
   CpuExceptionHandlerLib|UefiCpuPkg/Library/CpuExceptionHandlerLib/DxeCpuExceptionHandlerLib.inf
   IoLib|MdePkg/Library/BaseIoLibIntrinsic/BaseIoLibIntrinsic.inf
   PciLib|MdePkg/Library/BasePciLibPciExpress/BasePciLibPciExpress.inf
-  BasePciLibPciExpress|MdePkg/Library/BasePciLibPciExpress/BasePciLibPciExpress.inf
   PciHostBridgeLib|QuarkPlatformPkg/Pci/Dxe/PciHostBridgeLibSimple/PciHostBridgeLibSimple.inf
   PciSegmentLib|MdePkg/Library/BasePciSegmentLibPci/BasePciSegmentLibPci.inf
   PciCf8Lib|MdePkg/Library/BasePciCf8Lib/BasePciCf8Lib.inf
@@ -162,6 +212,7 @@
   DxeServicesLib|MdePkg/Library/DxeServicesLib/DxeServicesLib.inf
   DxeServicesTableLib|MdePkg/Library/DxeServicesTableLib/DxeServicesTableLib.inf
   SortLib|MdeModulePkg/Library/UefiSortLib/UefiSortLib.inf
+  GptLib|MdeModulePkg/Library/GptLib/GptLib.inf
   UefiBootManagerLib|MdeModulePkg/Library/UefiBootManagerLib/UefiBootManagerLib.inf
   SafeIntLib|MdePkg/Library/BaseSafeIntLib/BaseSafeIntLib.inf
   ImagePropertiesRecordLib|MdeModulePkg/Library/ImagePropertiesRecordLib/ImagePropertiesRecordLib.inf
@@ -287,10 +338,7 @@
   CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibNull/DxeCapsuleLibNull.inf
 !endif
 
-  EdkiiSystemCapsuleLib|SignedCapsulePkg/Library/EdkiiSystemCapsuleLib/EdkiiSystemCapsuleLib.inf
   FmpAuthenticationLib|MdeModulePkg/Library/FmpAuthenticationLibNull/FmpAuthenticationLibNull.inf
-  IniParsingLib|SignedCapsulePkg/Library/IniParsingLib/IniParsingLib.inf
-  PlatformFlashAccessLib|QuarkPlatformPkg/Feature/Capsule/Library/PlatformFlashAccessLib/PlatformFlashAccessLibDxe.inf
   DisplayUpdateProgressLib|MdeModulePkg/Library/DisplayUpdateProgressLibText/DisplayUpdateProgressLibText.inf
 
 [LibraryClasses.common.SEC]
@@ -398,6 +446,10 @@
 
 [PcdsFixedAtBuild]
   gUefiCpuPkgTokenSpaceGuid.PcdCpuMaxLogicalProcessorNumber|1
+  gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpVersion|$(SYSTEM_FIRMWARE_VERSION)
+  gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpLowestSupportedVersion|$(SYSTEM_FIRMWARE_LOWEST_SUPPORTED_VERSION)
+  gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosReleaseDate|"$(SYSTEM_FIRMWARE_RELEASE_DATE)"
+  gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosVersion|"$(SYSTEM_FIRMWARE_FULL_VERSION)"
   gUefiCpuPkgTokenSpaceGuid.PcdCpuCoreCrystalClockFrequency|25000000
   gQuarkPlatformTokenSpaceGuid.PcdS3AcpiReservedMemorySize|0x20000
   gEfiMdeModulePkgTokenSpaceGuid.PcdResetOnMemoryTypeInformationChange|TRUE
@@ -576,10 +628,8 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|80
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|25
 
-!if $(CAPSULE_ENABLE) || $(RECOVERY_ENABLE)
-  gEfiSignedCapsulePkgTokenSpaceGuid.PcdEdkiiSystemFirmwareImageDescriptor|{0x0}|VOID*|0x100
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSystemFmpCapsuleImageTypeIdGuid|{0xc0, 0x20, 0xaf, 0x62, 0x16, 0x70, 0x4a, 0x42, 0x9b, 0xf8, 0x9c, 0xcc, 0x86, 0x58, 0x40, 0x90}
-  gEfiSignedCapsulePkgTokenSpaceGuid.PcdEdkiiSystemFirmwareFileGuid|{0x59, 0x3A, 0xD8, 0x14, 0x10, 0xA8, 0x56, 0x45, 0x81, 0x92, 0x1C, 0x0A, 0x59, 0x3C, 0x06, 0x5C}
+!if $(CAPSULE_ENABLE)
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSystemFmpCapsuleImageTypeIdGuid|{GUID("$(FMP_QUARK_SYSTEM)")}|VOID*|0x10
 !endif
 
 !if $(MEASURED_BOOT_ENABLE)
@@ -594,7 +644,7 @@
 
 [PcdsDynamicExVpd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|*|32|L"EDK II"
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareRevision|*|0x01000400
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareRevision|*|$(SYSTEM_FIRMWARE_VERSION)
 
 #
 # ClantonPeakSVP
@@ -630,13 +680,16 @@
 !if $(GALILEO) == GEN1
   gQuarkPlatformTokenSpaceGuid.PcdPlatformType|*|0x0006
   gQuarkPlatformTokenSpaceGuid.PcdPlatformTypeName|*|64|L"Galileo"
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|*|64|L"Galileo Gen 1"
 !endif
 !if $(GALILEO) == GEN2
   gQuarkPlatformTokenSpaceGuid.PcdPlatformType|*|0x0008
   gQuarkPlatformTokenSpaceGuid.PcdPlatformTypeName|*|64|L"GalileoGen2"
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|*|64|L"Galileo Gen 2"
 !endif
+  #
+  # Front page version line. The board name is shown separately as the
+  # SMBIOS system product name. GenCapsule.py parses the version after "v".
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|*|128|L"v$(SYSTEM_FIRMWARE_FULL_VERSION)"
   #
   # Conservative X1000 DDR3-800 profile for 1-Gbit x8 devices. tRAS=20 and
   # tFAW=28 clocks match the controller's documented reset defaults.
@@ -677,11 +730,6 @@
         ResetSystemLib|QuarkSocPkg/QuarkNorthCluster/Library/ResetSystemLib/ResetSystemLib.inf
     !endif
   }
-
-!if $(CAPSULE_ENABLE) || $(RECOVERY_ENABLE)
-  # FMP image decriptor
-  QuarkPlatformPkg/Feature/Capsule/SystemFirmwareDescriptor/SystemFirmwareDescriptor.inf
-!endif
 
   #
   # PEI Core
@@ -815,16 +863,14 @@
   #
   MdeModulePkg/Universal/BdsDxe/BdsDxe.inf {
     <LibraryClasses>
-    PlatformBootManagerLib|QuarkPlatformPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+      PlatformBootManagerLib|QuarkPlatformPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+      #
+      # Lets BDS turn DEBUG_INFO off while it applies capsules.
+      #
+      DebugPrintErrorLevelLib|QuarkPlatformPkg/Library/ModuleDebugPrintErrorLevelLib/ModuleDebugPrintErrorLevelLib.inf
 !if $(CSM_ENABLE)
       NULL|QuarkPlatformPkg/Csm/CsmSupportLib/CsmSupportLib.inf
       NULL|QuarkPlatformPkg/Csm/LegacyBootManagerLib/LegacyBootManagerLib.inf
-!endif
-      PlatformBootManagerLib|QuarkPlatformPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
-!if $(CAPSULE_ENABLE)
-      FmpAuthenticationLib|SecurityPkg/Library/FmpAuthenticationLibPkcs7/FmpAuthenticationLibPkcs7.inf
-!else
-      FmpAuthenticationLib|MdeModulePkg/Library/FmpAuthenticationLibNull/FmpAuthenticationLibNull.inf
 !endif
   }
 !if $(GALILEO) == GEN1
@@ -1033,14 +1079,7 @@
 !if $(CAPSULE_ENABLE)
   MdeModulePkg/Universal/EsrtFmpDxe/EsrtFmpDxe.inf
 
-  SignedCapsulePkg/Universal/SystemFirmwareUpdate/SystemFirmwareReportDxe.inf {
-    <LibraryClasses>
-      FmpAuthenticationLib|SecurityPkg/Library/FmpAuthenticationLibPkcs7/FmpAuthenticationLibPkcs7.inf
-  }
-  SignedCapsulePkg/Universal/SystemFirmwareUpdate/SystemFirmwareUpdateDxe.inf {
-    <LibraryClasses>
-      FmpAuthenticationLib|SecurityPkg/Library/FmpAuthenticationLibPkcs7/FmpAuthenticationLibPkcs7.inf
-  }
+  !include QuarkPlatformPkg/Feature/Capsule/FmpQuarkSystem.dsc
 
   MdeModulePkg/Application/CapsuleApp/CapsuleApp.inf {
     <LibraryClasses>

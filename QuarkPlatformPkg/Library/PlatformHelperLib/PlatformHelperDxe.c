@@ -218,6 +218,98 @@ PlatformVariableLock (
 }
 
 /**
+  Write protect every range of the SPI flash except the variable store and
+  the fault tolerant write working and spare blocks, which SMM must keep
+  writing.
+
+  @param   SpiFlashDeviceSize      Size of the SPI flash part.
+  @param   CpuAddressFlashDevice   CPU address of the start of the part.
+
+**/
+STATIC
+VOID
+PlatformFlashLockRegions (
+  IN UINTN   SpiFlashDeviceSize,
+  IN UINT64  CpuAddressFlashDevice
+  )
+{
+  EFI_STATUS                        Status;
+  UINT64                            CpuAddressNvStorage;
+  UINT64                            CpuAddressNvStorageEnd;
+  UINT64                            RegionBase;
+  UINT64                            RegionEnd;
+  UINT64                            SpiAddress;
+
+  //
+  // Lock regions
+  //
+  //
+  // The SMI writable flash storage area is the variable store plus the FTW
+  // working block and FTW spare block. All three must stay writable: normal
+  // variable writes only append to the variable store, but reclaim (once the
+  // store fills up) and every fault tolerant write go through the FTW working
+  // and spare blocks. If those are write protected, reclaim fails part way and
+  // the variable store is lost (boot options disappear) and capsule updates
+  // can no longer save their state.
+  //
+  CpuAddressNvStorage    = (UINT64) PcdGet32 (PcdFlashNvStorageVariableBase);
+  CpuAddressNvStorageEnd = CpuAddressNvStorage + (UINT64) PcdGet32 (PcdFlashNvStorageVariableSize);
+
+  RegionBase = (UINT64) PcdGet32 (PcdFlashNvStorageFtwWorkingBase);
+  RegionEnd  = RegionBase + (UINT64) PcdGet32 (PcdFlashNvStorageFtwWorkingSize);
+  CpuAddressNvStorage    = MIN (CpuAddressNvStorage, RegionBase);
+  CpuAddressNvStorageEnd = MAX (CpuAddressNvStorageEnd, RegionEnd);
+
+  RegionBase = (UINT64) PcdGet32 (PcdFlashNvStorageFtwSpareBase);
+  RegionEnd  = RegionBase + (UINT64) PcdGet32 (PcdFlashNvStorageFtwSpareSize);
+  CpuAddressNvStorage    = MIN (CpuAddressNvStorage, RegionBase);
+  CpuAddressNvStorageEnd = MAX (CpuAddressNvStorageEnd, RegionEnd);
+
+  //
+  // Lock from start of flash device up to Smi writable flash storage areas.
+  //
+  SpiAddress = 0;
+  if (!PlatformIsSpiRangeProtected ((UINT32) SpiAddress, (UINT32) (CpuAddressNvStorage - CpuAddressFlashDevice))) {
+    DEBUG (
+      (EFI_D_INFO,
+      "Platform: Protect Region Base:Len 0x%08x:0x%08x\n",
+      (UINTN) SpiAddress, (UINTN)(CpuAddressNvStorage - CpuAddressFlashDevice))
+      );
+    Status = PlatformWriteFirstFreeSpiProtect (
+                0,
+                (UINT32) SpiAddress,
+                (UINT32) (CpuAddressNvStorage - CpuAddressFlashDevice)
+                );
+
+    ASSERT_EFI_ERROR (Status);
+  }
+  //
+  // Move Spi Address to after Smi writable flash storage areas.
+  //
+  SpiAddress = CpuAddressNvStorageEnd - CpuAddressFlashDevice;
+
+  //
+  // Lock from end of OEM area to end of flash part.
+  //
+  if (!PlatformIsSpiRangeProtected ((UINT32) SpiAddress, SpiFlashDeviceSize - ((UINT32) SpiAddress))) {
+    DEBUG (
+      (EFI_D_INFO,
+      "Platform: Protect Region Base:Len 0x%08x:0x%08x\n",
+      (UINTN) SpiAddress,
+      (UINTN) (SpiFlashDeviceSize - ((UINT32) SpiAddress)))
+      );
+    ASSERT (SpiAddress < ((UINT64) SpiFlashDeviceSize));
+    Status = PlatformWriteFirstFreeSpiProtect (
+                0,
+                (UINT32) SpiAddress,
+                SpiFlashDeviceSize - ((UINT32) SpiAddress)
+                );
+
+    ASSERT_EFI_ERROR (Status);
+  }
+}
+
+/**
   Lock regions and config of SPI flash given the policy for this platform.
 
   Function will assert if unable to lock regions or config.
@@ -231,13 +323,7 @@ PlatformFlashLockPolicy (
   IN CONST BOOLEAN                        PreBootPolicy
   )
 {
-  EFI_STATUS                        Status;
-  UINT64                            CpuAddressNvStorage;
-  UINT64                            CpuAddressNvStorageEnd;
-  UINT64                            RegionBase;
-  UINT64                            RegionEnd;
   UINT64                            CpuAddressFlashDevice;
-  UINT64                            SpiAddress;
   EFI_BOOT_MODE                     BootMode;
   UINTN                             SpiFlashDeviceSize;
 
@@ -255,74 +341,7 @@ PlatformFlashLockPolicy (
   // If not in update or recovery mode, lock stuff down
   //
   if ((BootMode != BOOT_IN_RECOVERY_MODE) && (BootMode != BOOT_ON_FLASH_UPDATE)) {
-
-    //
-    // Lock regions
-    //
-    //
-    // The SMI writable flash storage area is the variable store plus the FTW
-    // working block and FTW spare block. All three must stay writable: normal
-    // variable writes only append to the variable store, but reclaim (once the
-    // store fills up) and every fault tolerant write go through the FTW working
-    // and spare blocks. If those are write protected, reclaim fails part way and
-    // the variable store is lost (boot options disappear) and capsule updates
-    // can no longer save their state.
-    //
-    CpuAddressNvStorage    = (UINT64) PcdGet32 (PcdFlashNvStorageVariableBase);
-    CpuAddressNvStorageEnd = CpuAddressNvStorage + (UINT64) PcdGet32 (PcdFlashNvStorageVariableSize);
-
-    RegionBase = (UINT64) PcdGet32 (PcdFlashNvStorageFtwWorkingBase);
-    RegionEnd  = RegionBase + (UINT64) PcdGet32 (PcdFlashNvStorageFtwWorkingSize);
-    CpuAddressNvStorage    = MIN (CpuAddressNvStorage, RegionBase);
-    CpuAddressNvStorageEnd = MAX (CpuAddressNvStorageEnd, RegionEnd);
-
-    RegionBase = (UINT64) PcdGet32 (PcdFlashNvStorageFtwSpareBase);
-    RegionEnd  = RegionBase + (UINT64) PcdGet32 (PcdFlashNvStorageFtwSpareSize);
-    CpuAddressNvStorage    = MIN (CpuAddressNvStorage, RegionBase);
-    CpuAddressNvStorageEnd = MAX (CpuAddressNvStorageEnd, RegionEnd);
-
-    //
-    // Lock from start of flash device up to Smi writable flash storage areas.
-    //
-    SpiAddress = 0;
-    if (!PlatformIsSpiRangeProtected ((UINT32) SpiAddress, (UINT32) (CpuAddressNvStorage - CpuAddressFlashDevice))) {
-      DEBUG (
-        (EFI_D_INFO,
-        "Platform: Protect Region Base:Len 0x%08x:0x%08x\n",
-        (UINTN) SpiAddress, (UINTN)(CpuAddressNvStorage - CpuAddressFlashDevice))
-        );
-      Status = PlatformWriteFirstFreeSpiProtect (
-                  0,
-                  (UINT32) SpiAddress,
-                  (UINT32) (CpuAddressNvStorage - CpuAddressFlashDevice)
-                  );
-
-      ASSERT_EFI_ERROR (Status);
-    }
-    //
-    // Move Spi Address to after Smi writable flash storage areas.
-    //
-    SpiAddress = CpuAddressNvStorageEnd - CpuAddressFlashDevice;
-
-    //
-    // Lock from end of OEM area to end of flash part.
-    //
-    if (!PlatformIsSpiRangeProtected ((UINT32) SpiAddress, SpiFlashDeviceSize - ((UINT32) SpiAddress))) {
-      DEBUG (
-        (EFI_D_INFO,
-        "Platform: Protect Region Base:Len 0x%08x:0x%08x\n",
-        (UINTN) SpiAddress,
-        (UINTN) (SpiFlashDeviceSize - ((UINT32) SpiAddress)))
-        );
-      ASSERT (SpiAddress < ((UINT64) SpiFlashDeviceSize));
-      Status = PlatformWriteFirstFreeSpiProtect (
-                  0,
-                  (UINT32) SpiAddress,
-                  SpiFlashDeviceSize - ((UINT32) SpiAddress)
-                  );
-
-      ASSERT_EFI_ERROR (Status);
-    }
+    PlatformFlashLockRegions (SpiFlashDeviceSize, CpuAddressFlashDevice);
   }
 
   //
@@ -339,6 +358,30 @@ PlatformFlashLockPolicy (
   if (PreBootPolicy) {
     PlatformVariableLock ();
   }
+}
+
+/**
+  Lock the SPI flash after the capsules of a flash update boot have been
+  processed.
+
+  PlatformFlashLockPolicy() leaves the flash writable when the boot mode is
+  BOOT_ON_FLASH_UPDATE, so capsules can be written. A capsule that updates
+  the system firmware resets the system when it is done. If the boot goes
+  on instead (no capsule applied, or an update failed), call this before
+  booting an OS, so it does not run with the firmware writable.
+
+**/
+VOID
+EFIAPI
+PlatformFlashLockAfterUpdate (
+  VOID
+  )
+{
+  UINTN  SpiFlashDeviceSize;
+
+  SpiFlashDeviceSize = (UINTN) PcdGet32 (PcdSpiFlashDeviceSize);
+  PlatformFlashLockRegions (SpiFlashDeviceSize, SIZE_4GB - SpiFlashDeviceSize);
+  PlatformFlashLockConfig ();
 }
 
 /** Check if System booted with recovery Boot Stage1 image.

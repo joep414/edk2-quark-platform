@@ -1,7 +1,6 @@
 [submodule "edk2"]
 	path = edk2
 	url = https://github.com/tianocore/edk2
-	branch = edk2-stable202602
 [submodule "seabios"]
 	path = seabios
 	url = https://github.com/joep414/seabios

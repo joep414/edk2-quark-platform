@@ -1,0 +1,67 @@
+## @file
+#  FmpDeviceLib instance that updates the Quark system firmware in SPI flash.
+#
+#  Consumed by FmpDevicePkg/FmpDxe, which provides the Firmware Management
+#  Protocol, capsule authentication, version and rollback checks. This
+#  library only checks the payload and writes it to flash.
+#
+#  Copyright (c) 2016 - 2018, Intel Corporation. All rights reserved.<BR>
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = QuarkFmpDeviceLib
+  FILE_GUID                      = D16049C5-AA0A-457A-AA13-04C776D72ED8
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = FmpDeviceLib|DXE_DRIVER
+
+#
+# The following information is for reference only and not required by the build tools.
+#
+#  VALID_ARCHITECTURES           = IA32
+#
+
+[Sources]
+  FmpDeviceLib.c
+  SpiFlashUpdate.c
+  SpiFlashUpdate.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  FmpDevicePkg/FmpDevicePkg.dec
+  QuarkSocPkg/QuarkSocPkg.dec
+  QuarkPlatformPkg/QuarkPlatformPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  PcdLib
+  PrintLib
+  UefiBootServicesTableLib
+
+[Protocols]
+  gEfiSpiProtocolGuid                                      ## CONSUMES
+
+[Pcd]
+  gQuarkPlatformTokenSpaceGuid.PcdFlashAreaBaseAddress                 ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashAreaSize                        ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvPayloadBase                   ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvPayloadSize                   ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvMainBase                      ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvMainSize                      ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvRecoveryBase                  ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdFlashFvRecoverySize                  ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpVersion             ## CONSUMES
+  gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpLowestSupportedVersion  ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableBase         ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwSpareBase         ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwSpareSize         ## CONSUMES
+
+[Depex]
+  gEfiSpiProtocolGuid

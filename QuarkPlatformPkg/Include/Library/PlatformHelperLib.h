@@ -86,6 +86,21 @@ PlatformFlashLockPolicy (
   IN CONST BOOLEAN                        PreBootPolicy
   );
 
+/**
+  Lock the SPI flash after the capsules of a flash update boot have been
+  processed. DXE only.
+
+  PlatformFlashLockPolicy() leaves the flash writable in a flash update
+  boot. Call this before booting an OS when the boot goes on after capsule
+  processing.
+
+**/
+VOID
+EFIAPI
+PlatformFlashLockAfterUpdate (
+  VOID
+  );
+
 /** Check if System booted with recovery Boot Stage1 image.
 
   @retval  TRUE    If system booted with recovery Boot Stage1 image.

@@ -136,6 +136,18 @@
   gQuarkPlatformTokenSpaceGuid.PcdLegacyProtectedBIOSRange1Pei|0x00000000|UINT32|0x2000003E
   gQuarkPlatformTokenSpaceGuid.PcdLegacyProtectedBIOSRange2Pei|0x00000000|UINT32|0x2000004F
 
+  ## Version of this system firmware image, reported through the system
+  #  firmware FMP instance and the ESRT. A capsule is applied when its
+  #  version is at or above PcdSystemFirmwareFmpLowestSupportedVersion,
+  #  whether it is newer, older or the same as this one.
+  # @Prompt System firmware FMP version.
+  gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpVersion|0x00000000|UINT32|0x2000003F
+
+  ## Lowest system firmware version that this image allows to be installed.
+  #  Raise it to block rollback to versions with known security issues.
+  # @Prompt System firmware FMP lowest supported version.
+  gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpLowestSupportedVersion|0x00000000|UINT32|0x20000040
+
   ## Pcd8259LegacyModeMask defines the default mask value for platform. This
   #  value is determined.
   #  1) If platform only support pure UEFI, value should be set to 0xFFFF or

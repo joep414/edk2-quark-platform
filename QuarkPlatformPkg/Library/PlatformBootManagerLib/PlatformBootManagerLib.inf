@@ -33,10 +33,9 @@
   MdeModulePkg/MdeModulePkg.dec
   SourceLevelDebugPkg/SourceLevelDebugPkg.dec
   OvmfPkg/OvmfPkg.dec
+  QuarkSocPkg/QuarkSocPkg.dec
   QuarkPlatformPkg/QuarkPlatformPkg.dec
-  SecurityPkg/SecurityPkg.dec
   ShellPkg/ShellPkg.dec
-  SignedCapsulePkg/SignedCapsulePkg.dec
 
 [LibraryClasses]
   BaseLib
@@ -53,7 +52,9 @@
   CapsuleLib
   DxeServicesLib
   BootLogoLib
+  PlatformHelperLib
   CsmVideoPolicyLib
+  DebugPrintErrorLevelLib
 
 [Protocols]
   gEfiFirmwareVolume2ProtocolGuid
@@ -86,11 +87,7 @@
   gEfiMdePkgTokenSpaceGuid.PcdDefaultTerminalType
   gQuarkPlatformTokenSpaceGuid.PcdBootState
   gEfiMdeModulePkgTokenSpaceGuid.PcdSupportUpdateCapsuleReset
-  gEfiSignedCapsulePkgTokenSpaceGuid.PcdEdkiiRsa2048Sha256TestPublicKeyFileGuid
-  gEfiSignedCapsulePkgTokenSpaceGuid.PcdEdkiiPkcs7TestPublicKeyFileGuid
-  gEfiSecurityPkgTokenSpaceGuid.PcdRsa2048Sha256PublicKeyBuffer
-  gEfiSecurityPkgTokenSpaceGuid.PcdPkcs7CertBuffer
-  gEfiMdeModulePkgTokenSpaceGuid.PcdTestKeyUsed
+  gEfiMdeModulePkgTokenSpaceGuid.PcdTestKeyUsed                   ## CONSUMES
   gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution       ## PRODUCES
   gEfiMdeModulePkgTokenSpaceGuid.PcdVideoVerticalResolution         ## PRODUCES
 

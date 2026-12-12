@@ -243,6 +243,32 @@ UpdateGraphicConOut (
   }
 }
 
+/**
+  Apply the pending capsules with DEBUG_INFO messages off.
+
+  DxeCapsuleLibFmp logs every percent of update progress at DEBUG_INFO, one
+  line each, while the console already shows the progress on one line.
+  Errors and warnings are still logged. BdsDxe links
+  ModuleDebugPrintErrorLevelLib, so the change only affects this module.
+
+  @return  The status returned by ProcessCapsules().
+**/
+STATIC
+EFI_STATUS
+ProcessCapsulesQuietly (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+  UINT32      DebugLevel;
+
+  DebugLevel = GetDebugPrintErrorLevel ();
+  SetDebugPrintErrorLevel (DebugLevel & ~(UINT32)DEBUG_INFO);
+  Status = ProcessCapsules ();
+  SetDebugPrintErrorLevel (DebugLevel);
+  return Status;
+}
+
 #define CSM_VIDEO_MAX_ROM_DRIVERS  8
 
 /**
@@ -845,8 +871,6 @@ PlatformBootManagerAfterConsole (
   EFI_STATUS                     Status;
   EFI_BOOT_MODE                  BootMode;
   ESRT_MANAGEMENT_PROTOCOL       *EsrtManagement;
-  VOID                           *Buffer;
-  UINTN                          Size;
 
   Status = gBS->LocateProtocol(&gEsrtManagementProtocolGuid, NULL, (VOID **)&EsrtManagement);
   if (EFI_ERROR(Status)) {
@@ -885,9 +909,15 @@ PlatformBootManagerAfterConsole (
       }
 
       DEBUG((DEBUG_INFO, "ProcessCapsules After ConnectAll ......\n"));
-      Status = ProcessCapsules();
+      Status = ProcessCapsulesQuietly ();
       DEBUG((DEBUG_INFO, "ProcessCapsules %r\n", Status));
     }
+
+    //
+    // A successful system firmware update resets the board. The flash was
+    // left writable for the update: lock it before booting an OS.
+    //
+    PlatformFlashLockAfterUpdate ();
     break;
 
   default:
@@ -911,39 +941,6 @@ PlatformBootManagerAfterConsole (
     L"\n"
     );
 
-  //
-  // Check if the platform is using test key.
-  //
-  Status = GetSectionFromAnyFv(
-             PcdGetPtr(PcdEdkiiRsa2048Sha256TestPublicKeyFileGuid),
-             EFI_SECTION_RAW,
-             0,
-             &Buffer,
-             &Size
-             );
-  if (!EFI_ERROR(Status)) {
-    if ((Size == PcdGetSize(PcdRsa2048Sha256PublicKeyBuffer)) &&
-        (CompareMem(Buffer, PcdGetPtr(PcdRsa2048Sha256PublicKeyBuffer), Size) == 0)) {
-      Print(L"WARNING: Recovery Test Key is used.\n");
-      PcdSetBoolS(PcdTestKeyUsed, TRUE);
-    }
-    FreePool(Buffer);
-  }
-  Status = GetSectionFromAnyFv(
-             PcdGetPtr(PcdEdkiiPkcs7TestPublicKeyFileGuid),
-             EFI_SECTION_RAW,
-             0,
-             &Buffer,
-             &Size
-             );
-  if (!EFI_ERROR(Status)) {
-    if ((Size == PcdGetSize(PcdPkcs7CertBuffer)) &&
-        (CompareMem(Buffer, PcdGetPtr(PcdPkcs7CertBuffer), Size) == 0)) {
-      Print(L"WARNING: Capsule Test Key is used.\n");
-      PcdSetBoolS(PcdTestKeyUsed, TRUE);
-    }
-    FreePool(Buffer);
-  }
 
   //
   // Use a DynamicHii type pcd to save the boot status, which is used to

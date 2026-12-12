@@ -9,6 +9,12 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 #include "PlatformBootManager.h"
 
+//
+// BootOrder when BDS started, before this boot added any option.
+//
+STATIC UINT16  *mBootOrderAtStart;
+STATIC UINTN   mBootOrderAtStartSize;
+
 /**
   Connect all DXE drivers
 
@@ -711,6 +717,18 @@ VOID
   }
 }
 
+STATIC
+BOOLEAN
+IsShellBootOption (
+  IN CONST EFI_BOOT_MANAGER_LOAD_OPTION  *Option
+  );
+
+STATIC
+VOID
+PlatformRemoveStaleShellOptions (
+  IN UINTN  KeepOptionNumber
+  );
+
 /**
   Do the platform specific action before the console is connected.
 
@@ -733,8 +751,16 @@ PlatformBootManagerBeforeConsole (
   EFI_BOOT_MANAGER_LOAD_OPTION  BootOption;
   ESRT_MANAGEMENT_PROTOCOL      *EsrtManagement;
   EFI_BOOT_MODE                 BootMode;
+  UINTN                         ShellOptionNumber;
   EFI_HANDLE                    Handle;
   EFI_EVENT                     EndOfDxeEvent;
+
+  //
+  // Remember the boot options that existed before this boot added any, so
+  // PlatformMoveShellAfterDevices() can tell new options from the ones the
+  // user already ordered.
+  //
+  GetEfiGlobalVariable2 (L"BootOrder", (VOID **)&mBootOrderAtStart, &mBootOrderAtStartSize);
 
   BdsConnectAllDrivers ();
   //
@@ -747,7 +773,6 @@ PlatformBootManagerBeforeConsole (
   UpdateConsoleVars ();
   CsmVideoGopFallback ();
   UpdateGraphicConOut ();
-  PlatformSetNativeResolution ();
 
   //
   // Register ENTER as CONTINUE key
@@ -778,7 +803,8 @@ PlatformBootManagerBeforeConsole (
   //
   // Register UEFI Shell
   //
-  RegisterFvBootOption (&gUefiShellFileGuid, L"UEFI Shell", (UINTN) -1, LOAD_OPTION_ACTIVE, NULL, 0);
+  ShellOptionNumber = RegisterFvBootOption (&gUefiShellFileGuid, L"UEFI Shell", (UINTN) -1, LOAD_OPTION_ACTIVE, NULL, 0);
+  PlatformRemoveStaleShellOptions (ShellOptionNumber);
 
   Status = gBS->LocateProtocol(&gEsrtManagementProtocolGuid, NULL, (VOID **)&EsrtManagement);
   if (EFI_ERROR(Status)) {
@@ -853,6 +879,409 @@ PlatformBootManagerBeforeConsole (
   // Dispatch deferred images after EndOfDxe event and ReadyToLock installation.
   //
   EfiBootManagerDispatchDeferredImages ();
+}
+
+/**
+  Check whether a boot option starts the UEFI Shell in the firmware volume.
+
+  @param[in] Option  Boot option to check.
+
+  @retval TRUE   The option starts the UEFI Shell.
+  @retval FALSE  The option starts something else.
+**/
+STATIC
+BOOLEAN
+IsShellBootOption (
+  IN CONST EFI_BOOT_MANAGER_LOAD_OPTION  *Option
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL  *Node;
+  EFI_GUID                  *FileGuid;
+
+  FileGuid = NULL;
+  for (Node = Option->FilePath; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+    FileGuid = EfiGetNameGuidFromFwVolDevicePathNode ((CONST MEDIA_FW_VOL_FILEPATH_DEVICE_PATH *)Node);
+    if (FileGuid != NULL) {
+      break;
+    }
+  }
+
+  return (BOOLEAN)((FileGuid != NULL) && CompareGuid (FileGuid, &gUefiShellFileGuid));
+}
+
+/**
+  Delete UEFI Shell boot options other than the current one.
+
+  The Shell option's device path holds the memory-mapped address of the
+  PAYLOAD firmware volume. When a new flash layout moves that volume, the
+  option saved in NV storage by the old image no longer matches, so a second
+  "UEFI Shell" option is registered and the stale one cannot boot. Remove
+  every Shell option except the one just registered.
+
+  @param[in] KeepOptionNumber  Option number of the current Shell option.
+**/
+STATIC
+VOID
+PlatformRemoveStaleShellOptions (
+  IN UINTN  KeepOptionNumber
+  )
+{
+  EFI_BOOT_MANAGER_LOAD_OPTION  *Options;
+  UINTN                         Count;
+  UINTN                         Index;
+
+  if (KeepOptionNumber == LoadOptionNumberUnassigned) {
+    return;
+  }
+
+  Options = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
+  for (Index = 0; Index < Count; Index++) {
+    if ((Options[Index].OptionNumber != KeepOptionNumber) && IsShellBootOption (&Options[Index])) {
+      DEBUG ((DEBUG_INFO, "Removing stale UEFI Shell option Boot%04x\n", Options[Index].OptionNumber));
+      EfiBootManagerDeleteLoadOptionVariable (Options[Index].OptionNumber, LoadOptionTypeBoot);
+    }
+  }
+  EfiBootManagerFreeLoadOptions (Options, Count);
+}
+
+/**
+  Check whether a boot option existed when this boot started.
+
+  @param[in] OptionNumber  Boot option number.
+
+  @retval TRUE   The option was in BootOrder when BDS started.
+  @retval FALSE  The option was added during this boot.
+**/
+STATIC
+BOOLEAN
+WasInBootOrderAtStart (
+  IN UINTN  OptionNumber
+  )
+{
+  UINTN  Index;
+
+  if (mBootOrderAtStart == NULL) {
+    return FALSE;
+  }
+
+  for (Index = 0; Index < mBootOrderAtStartSize / sizeof (UINT16); Index++) {
+    if (mBootOrderAtStart[Index] == OptionNumber) {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+/**
+  Keep the UEFI Shell after the boot devices in BootOrder.
+
+  New boot options are appended to BootOrder, so devices found after the
+  Shell option was registered land behind it, and the Shell would be booted
+  by default. Only options added during this boot are moved:
+  - When the Shell option itself is new (first boot), it is moved after
+    every other option.
+  - Otherwise each new visible option that follows the Shell is moved to
+    just before it.
+  An order the user set in Boot Maintenance, including the Shell first, is
+  kept as long as no new device appears.
+**/
+STATIC
+VOID
+PlatformMoveShellAfterDevices (
+  VOID
+  )
+{
+  EFI_STATUS                    Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION  *Options;
+  UINTN                         Count;
+  UINTN                         Index;
+  UINTN                         NewIndex;
+  UINTN                         FirstShell;
+  UINT16                        *BootOrder;
+  BOOLEAN                       *Move;
+  BOOLEAN                       ShellIsNew;
+  BOOLEAN                       Changed;
+
+  Options = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
+  if (Options == NULL) {
+    return;
+  }
+
+  FirstShell = Count;
+  for (Index = 0; Index < Count; Index++) {
+    if (IsShellBootOption (&Options[Index])) {
+      FirstShell = Index;
+      break;
+    }
+  }
+
+  BootOrder = AllocatePool (Count * sizeof (UINT16));
+  Move      = AllocateZeroPool (Count * sizeof (BOOLEAN));
+  if ((FirstShell == Count) || (BootOrder == NULL) || (Move == NULL)) {
+    goto Done;
+  }
+
+  //
+  // Select the options to place in front of the first Shell option: every
+  // non-Shell option after it when the Shell is new, else only the visible
+  // non-Shell options added during this boot.
+  //
+  ShellIsNew = (BOOLEAN)!WasInBootOrderAtStart (Options[FirstShell].OptionNumber);
+  Changed    = FALSE;
+  for (Index = FirstShell + 1; Index < Count; Index++) {
+    if (IsShellBootOption (&Options[Index]) || ((Options[Index].Attributes & LOAD_OPTION_HIDDEN) != 0)) {
+      continue;
+    }
+
+    if (ShellIsNew || !WasInBootOrderAtStart (Options[Index].OptionNumber)) {
+      Move[Index] = TRUE;
+      Changed     = TRUE;
+    }
+  }
+
+  if (!Changed) {
+    goto Done;
+  }
+
+  NewIndex = 0;
+  for (Index = 0; Index < FirstShell; Index++) {
+    BootOrder[NewIndex++] = (UINT16)Options[Index].OptionNumber;
+  }
+
+  for (Index = FirstShell + 1; Index < Count; Index++) {
+    if (Move[Index]) {
+      BootOrder[NewIndex++] = (UINT16)Options[Index].OptionNumber;
+    }
+  }
+
+  for (Index = FirstShell; Index < Count; Index++) {
+    if (!Move[Index]) {
+      BootOrder[NewIndex++] = (UINT16)Options[Index].OptionNumber;
+    }
+  }
+
+  Status = gRT->SetVariable (
+                  L"BootOrder",
+                  &gEfiGlobalVariableGuid,
+                  EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
+                  Count * sizeof (UINT16),
+                  BootOrder
+                  );
+  DEBUG ((DEBUG_INFO, "[Bds] Move new boot devices ahead of the UEFI Shell: %r\n", Status));
+
+Done:
+  if (BootOrder != NULL) {
+    FreePool (BootOrder);
+  }
+
+  if (Move != NULL) {
+    FreePool (Move);
+  }
+
+  EfiBootManagerFreeLoadOptions (Options, Count);
+}
+
+//
+// FmpDxe sets PcdTestKeyUsed when a firmware update certificate is a
+// published test key. BdsDxe then prints this line at the cursor of every
+// console, right after PlatformBootManagerAfterConsole() returns.
+//
+#define BDS_TEST_KEY_WARNING  L"**  WARNING: Test Key is used.  **"
+
+/**
+  Return the text lines shown on the boot screen.
+
+  @param[out] Lines  Hint and warning lines. Unused entries are NULL.
+  @param[out] Count  Number of lines.
+**/
+STATIC
+VOID
+GetBootScreenLines (
+  OUT CONST CHAR16  *Lines[],
+  OUT UINTN         *Count
+  )
+{
+  *Count = 0;
+  Lines[(*Count)++] = L"ESC/F2: Setup    F7: Boot Menu    ENTER: Boot";
+}
+
+/**
+  Print the boot screen lines on a serial terminal.
+
+  A terminal has no logo and the host window may have any size, so the lines
+  are printed at the cursor, left aligned, like a log. The BdsDxe test key
+  warning follows them on its own line.
+
+  @param[in] TextOut  Terminal text output.
+  @param[in] Lines    Lines to print.
+  @param[in] Count    Number of lines.
+**/
+STATIC
+VOID
+PrintHintsOnTerminal (
+  IN EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL  *TextOut,
+  IN CONST CHAR16                     *Lines[],
+  IN UINTN                            Count
+  )
+{
+  UINTN  Index;
+
+  TextOut->OutputString (TextOut, L"\r\n");
+  for (Index = 0; Index < Count; Index++) {
+    TextOut->OutputString (TextOut, (CHAR16 *)Lines[Index]);
+    TextOut->OutputString (TextOut, L"\r\n");
+  }
+
+  TextOut->OutputString (TextOut, L"\r\n");
+}
+
+/**
+  Print the boot screen lines on the graphics console, centered below the
+  logo.
+
+  The logo is centered on the screen and BootLogoUpdateProgress() draws the
+  progress bar at 96% of the screen height. The lines start at 3/4 of the
+  screen height, which is between the two at every resolution. The text grid
+  of GraphicsConsoleDxe is centered on the screen, so the pixel position is
+  converted to a text row with the grid offset.
+
+  @param[in] TextOut  Graphics console text output.
+  @param[in] Gop      GOP of the graphics console.
+  @param[in] Lines    Lines to print.
+  @param[in] Count    Number of lines.
+**/
+STATIC
+VOID
+PrintHintsOnGraphics (
+  IN EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL  *TextOut,
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL     *Gop,
+  IN CONST CHAR16                     *Lines[],
+  IN UINTN                            Count
+  )
+{
+  EFI_STATUS  Status;
+  UINTN       Columns;
+  UINTN       Rows;
+  UINTN       ScreenHeight;
+  UINTN       GridTop;
+  UINTN       Row;
+  UINTN       Index;
+  UINTN       Length;
+  UINTN       Reserved;
+  CHAR16      *Line;
+
+  //
+  // Keep a row free for the test key warning of BdsDxe.
+  //
+  Reserved = PcdGetBool (PcdTestKeyUsed) ? 1 : 0;
+
+  Status = TextOut->QueryMode (TextOut, TextOut->Mode->Mode, &Columns, &Rows);
+  if (EFI_ERROR (Status) || (Rows < Count + Reserved + 2) || (Gop->Mode == NULL) || (Gop->Mode->Info == NULL)) {
+    return;
+  }
+
+  ScreenHeight = Gop->Mode->Info->VerticalResolution;
+  GridTop      = (ScreenHeight > Rows * EFI_GLYPH_HEIGHT) ? (ScreenHeight - Rows * EFI_GLYPH_HEIGHT) / 2 : 0;
+  Row          = (ScreenHeight * 3 / 4 > GridTop) ? (ScreenHeight * 3 / 4 - GridTop) / EFI_GLYPH_HEIGHT : 0;
+
+  //
+  // Keep every line on the screen and the last row empty, so nothing scrolls.
+  //
+  if (Row + Count + Reserved > Rows - 1) {
+    Row = Rows - 1 - Count - Reserved;
+  }
+
+  for (Index = 0; Index < Count; Index++) {
+    //
+    // Clip a line wider than the screen, so it does not wrap.
+    //
+    Length = StrLen (Lines[Index]);
+    if (Length >= Columns) {
+      Length = Columns - 1;
+    }
+
+    Line = AllocateCopyPool ((Length + 1) * sizeof (CHAR16), Lines[Index]);
+    if (Line == NULL) {
+      continue;
+    }
+
+    Line[Length] = CHAR_NULL;
+    TextOut->SetAttribute (TextOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
+    TextOut->SetCursorPosition (TextOut, (Columns - Length) / 2, Row + Index);
+    TextOut->OutputString (TextOut, Line);
+    FreePool (Line);
+  }
+
+  //
+  // Leave the cursor where the BdsDxe warning centers on the next row.
+  // Otherwise it is printed right after the last hint and wraps.
+  //
+  Length = StrLen (BDS_TEST_KEY_WARNING);
+  TextOut->SetCursorPosition (TextOut, (Length < Columns) ? (Columns - Length) / 2 : 0, Row + Count);
+}
+
+/**
+  Show the hotkeys, and any firmware warning, on every console.
+
+  ConSplitter sends the same text to every console, but the consoles need
+  different layouts: on the graphics console the text must stay clear of the
+  logo and progress bar, while on a serial terminal absolute positions land
+  in odd places of a host window with another size. So the lines are written
+  to each physical console directly, each in its own layout.
+**/
+STATIC
+VOID
+PrintBootScreenHints (
+  VOID
+  )
+{
+  EFI_STATUS                       Status;
+  CONST CHAR16                     *Lines[1];
+  UINTN                            Count;
+  EFI_HANDLE                       *Handles;
+  UINTN                            HandleCount;
+  UINTN                            Index;
+  EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL  *TextOut;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL     *Gop;
+  INT32                            Attribute;
+
+  GetBootScreenLines (Lines, &Count);
+
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleTextOutProtocolGuid, NULL, &HandleCount, &Handles);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  for (Index = 0; Index < HandleCount; Index++) {
+    //
+    // Skip the ConSplitter handles; only physical consoles have a device path.
+    //
+    if ((Handles[Index] == gST->ConsoleOutHandle) ||
+        (Handles[Index] == gST->StandardErrorHandle) ||
+        (DevicePathFromHandle (Handles[Index]) == NULL))
+    {
+      continue;
+    }
+
+    Status = gBS->HandleProtocol (Handles[Index], &gEfiSimpleTextOutProtocolGuid, (VOID **)&TextOut);
+    if (EFI_ERROR (Status) || (TextOut->Mode == NULL)) {
+      continue;
+    }
+
+    Attribute = TextOut->Mode->Attribute;
+    Status    = gBS->HandleProtocol (Handles[Index], &gEfiGraphicsOutputProtocolGuid, (VOID **)&Gop);
+    if (!EFI_ERROR (Status)) {
+      TextOut->EnableCursor (TextOut, FALSE);
+      PrintHintsOnGraphics (TextOut, Gop, Lines, Count);
+    } else {
+      PrintHintsOnTerminal (TextOut, Lines, Count);
+    }
+
+    TextOut->SetAttribute (TextOut, (UINTN)Attribute);
+  }
+
+  FreePool (Handles);
 }
 
 /**
@@ -948,14 +1377,9 @@ PlatformBootManagerAfterConsole (
     break;
   }
 
-  Print (
-    L"\n"
-    L"ESC/F2  to enter Setup.\n"
-    L"F7      to enter Boot Manager Menu.\n"
-    L"ENTER   to boot directly.\n"
-    L"\n"
-    );
+  PlatformMoveShellAfterDevices ();
 
+  PrintBootScreenHints ();
 
   //
   // Use a DynamicHii type pcd to save the boot status, which is used to

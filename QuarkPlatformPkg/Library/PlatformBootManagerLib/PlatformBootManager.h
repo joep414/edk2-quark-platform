@@ -85,19 +85,11 @@ GetGraphicsController (
   );
 
 /**
-  Register for GOP and EDID installs, to set the boot video PCDs to the
-  native mode before GraphicsConsoleDxe starts on the GOP.
+  Register for GOP installs, to set the boot video PCDs to the native mode
+  before GraphicsConsoleDxe starts on the GOP.
 **/
 VOID
 PlatformRegisterNativeResolutionNotify (
-  VOID
-  );
-
-/**
-  Make sure the console GOP is in the boot video mode.
-**/
-VOID
-PlatformSetNativeResolution (
   VOID
   );
 

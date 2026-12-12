@@ -10,12 +10,16 @@
     2. Else the largest mode that fits in the native resolution and has the
        same aspect ratio.
     3. Else the largest mode that fits in the native resolution.
-    4. Else (or without EDID) the highest resolution mode of the GOP.
+    4. Else (no EDID, a bad EDID, or no mode fits the native resolution)
+       the safe fallback of 800 x 600, which every monitor accepts. If the
+       GOP has no 800 x 600 mode, the largest mode that fits in it, else
+       the smallest mode of the GOP.
 
-  A protocol notify on GOP and EDID installs sets the boot video PCDs to that
+  A protocol notify on the first GOP install sets the boot video PCDs to that
   mode while the GOP driver is still starting, before GraphicsConsoleDxe
   binds to the GOP. The GOP then gets a single SetMode(); some option ROM GOP
-  drivers output a blank picture after a second one.
+  drivers output a blank picture after a second one. The EDID is read once:
+  the mode is not selected again if the EDID appears or changes later.
 
   Like commercial firmware, only the boot profile (POST, logo, Shell, OS
   handoff) runs at native resolution. The text mode stays at PcdConOutColumn
@@ -34,6 +38,12 @@
 
 #define EDID_BLOCK_SIZE           128
 #define EDID_FIRST_DTD_OFFSET     54
+
+//
+// Resolution used when the EDID is missing or cannot be used.
+//
+#define FALLBACK_HORIZONTAL_RESOLUTION  800
+#define FALLBACK_VERTICAL_RESOLUTION    600
 
 STATIC CONST UINT8  mEdidHeader[] = { 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00 };
 
@@ -121,21 +131,23 @@ GetNativeResolution (
 }
 
 /**
-  Select the best GOP mode for the display.
+  Find the GOP mode closest to a target resolution.
 
-  @param[in]  Gop     Graphics Output Protocol.
-  @param[in]  Handle  Handle with the GOP, used to read the EDID.
-  @param[out] Width   Horizontal resolution of the selected mode.
-  @param[out] Height  Vertical resolution of the selected mode.
+  @param[in]  Gop           Graphics Output Protocol.
+  @param[in]  TargetWidth   Target horizontal resolution.
+  @param[in]  TargetHeight  Target vertical resolution.
+  @param[out] Width         Horizontal resolution of the selected mode.
+  @param[out] Height        Vertical resolution of the selected mode.
 
-  @retval TRUE   A mode was selected.
-  @retval FALSE  The GOP reports no usable mode.
+  @return 3 = exact match, 2 = fits with the same aspect ratio, 1 = fits,
+          0 = no mode fits (the smallest mode is returned).
 **/
 STATIC
-BOOLEAN
-SelectBestMode (
+UINT32
+FindModeForTarget (
   IN  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop,
-  IN  EFI_HANDLE                    Handle,
+  IN  UINT32                        TargetWidth,
+  IN  UINT32                        TargetHeight,
   OUT UINT32                        *Width,
   OUT UINT32                        *Height
   )
@@ -144,32 +156,17 @@ SelectBestMode (
   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  *Info;
   UINTN                                 InfoSize;
   UINT32                                ModeIndex;
-  BOOLEAN                               HaveNative;
-  UINT32                                NativeWidth;
-  UINT32                                NativeHeight;
   UINT32                                H;
   UINT32                                V;
   UINT64                                Area;
   UINT32                                Rank;
   UINT32                                BestRank;
   UINT64                                BestArea;
-
-  if ((Gop->Mode == NULL) || (Gop->Mode->MaxMode == 0)) {
-    return FALSE;
-  }
-
-  NativeWidth  = 0;
-  NativeHeight = 0;
-  HaveNative   = GetNativeResolution (Handle, &NativeWidth, &NativeHeight);
-  if (HaveNative) {
-    DEBUG ((DEBUG_INFO, "[Video] Display native resolution %u x %u\n", NativeWidth, NativeHeight));
-  } else {
-    DEBUG ((DEBUG_INFO, "[Video] No EDID preferred timing, using the highest GOP mode\n"));
-  }
+  BOOLEAN                               Better;
 
   //
-  // Rank: 3 = exact native, 2 = fits with same aspect, 1 = fits, 0 = other.
-  // Within a rank the larger area wins.
+  // Within ranks 1 to 3 the larger area wins. Within rank 0 (nothing fits)
+  // the smaller area wins, to stay as close to the target as possible.
   //
   BestRank = 0;
   BestArea = 0;
@@ -190,16 +187,22 @@ SelectBestMode (
     }
 
     Rank = 0;
-    if (HaveNative) {
-      if ((H == NativeWidth) && (V == NativeHeight)) {
-        Rank = 3;
-      } else if ((H <= NativeWidth) && (V <= NativeHeight)) {
-        Rank = ((UINT64)H * NativeHeight == (UINT64)V * NativeWidth) ? 2 : 1;
-      }
+    if ((H == TargetWidth) && (V == TargetHeight)) {
+      Rank = 3;
+    } else if ((H <= TargetWidth) && (V <= TargetHeight)) {
+      Rank = ((UINT64)H * TargetHeight == (UINT64)V * TargetWidth) ? 2 : 1;
     }
 
     Area = (UINT64)H * V;
-    if ((Rank > BestRank) || ((Rank == BestRank) && (Area > BestArea))) {
+    if (BestArea == 0) {
+      Better = TRUE;
+    } else if (Rank != BestRank) {
+      Better = (BOOLEAN)(Rank > BestRank);
+    } else {
+      Better = (BOOLEAN)((Rank == 0) ? (Area < BestArea) : (Area > BestArea));
+    }
+
+    if (Better) {
       BestRank = Rank;
       BestArea = Area;
       *Width   = H;
@@ -207,6 +210,56 @@ SelectBestMode (
     }
   }
 
+  return BestRank;
+}
+
+/**
+  Select the best GOP mode for the display.
+
+  @param[in]  Gop     Graphics Output Protocol.
+  @param[in]  Handle  Handle with the GOP, used to read the EDID.
+  @param[out] Width   Horizontal resolution of the selected mode.
+  @param[out] Height  Vertical resolution of the selected mode.
+
+  @retval TRUE   A mode was selected.
+  @retval FALSE  The GOP reports no usable mode.
+**/
+STATIC
+BOOLEAN
+SelectBestMode (
+  IN  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop,
+  IN  EFI_HANDLE                    Handle,
+  OUT UINT32                        *Width,
+  OUT UINT32                        *Height
+  )
+{
+  UINT32  NativeWidth;
+  UINT32  NativeHeight;
+
+  if ((Gop->Mode == NULL) || (Gop->Mode->MaxMode == 0)) {
+    return FALSE;
+  }
+
+  NativeWidth  = 0;
+  NativeHeight = 0;
+  if (GetNativeResolution (Handle, &NativeWidth, &NativeHeight)) {
+    DEBUG ((DEBUG_INFO, "[Video] Display native resolution %u x %u\n", NativeWidth, NativeHeight));
+    if (FindModeForTarget (Gop, NativeWidth, NativeHeight, Width, Height) != 0) {
+      return TRUE;
+    }
+
+    DEBUG ((DEBUG_INFO, "[Video] No GOP mode fits the native resolution\n"));
+  } else {
+    DEBUG ((DEBUG_INFO, "[Video] No usable EDID preferred timing\n"));
+  }
+
+  DEBUG ((
+    DEBUG_INFO,
+    "[Video] Using the safe fallback of %u x %u\n",
+    FALLBACK_HORIZONTAL_RESOLUTION,
+    FALLBACK_VERTICAL_RESOLUTION
+    ));
+  FindModeForTarget (Gop, FALLBACK_HORIZONTAL_RESOLUTION, FALLBACK_VERTICAL_RESOLUTION, Width, Height);
   return (BOOLEAN)((*Width != 0) && (*Height != 0));
 }
 
@@ -280,17 +333,13 @@ FindConsoleGop (
   Set PcdVideoHorizontalResolution and PcdVideoVerticalResolution to the
   best mode of the console GOP.
 
-  @param[out] GopHandle  Optional. Handle with the console GOP.
-  @param[out] Gop        Optional. The console GOP.
-
   @retval TRUE   The PCDs were set.
   @retval FALSE  There is no usable console GOP.
 **/
 STATIC
 BOOLEAN
 SetVideoPcdsFromConsoleGop (
-  OUT EFI_HANDLE                    *GopHandle  OPTIONAL,
-  OUT EFI_GRAPHICS_OUTPUT_PROTOCOL  **Gop       OPTIONAL
+  VOID
   )
 {
   EFI_HANDLE                    Handle;
@@ -312,22 +361,15 @@ SetVideoPcdsFromConsoleGop (
     PcdSet32S (PcdVideoVerticalResolution, Height);
   }
 
-  if (GopHandle != NULL) {
-    *GopHandle = Handle;
-  }
-
-  if (Gop != NULL) {
-    *Gop = Found;
-  }
-
   return TRUE;
 }
 
 /**
-  Runs when a GOP or EDID protocol is installed. GOP drivers install them
-  from their Start(), before ConnectController() moves on to the child
-  handle, so the PCDs are set before GraphicsConsoleDxe binds to the GOP and
-  it sets the mode only once.
+  Runs when a GOP is installed. GOP drivers install it (with the EDID
+  protocols) from their Start(), before ConnectController() moves on to the
+  child handle, so the PCDs are set before GraphicsConsoleDxe binds to the
+  GOP and it sets the mode only once. The event is closed once the PCDs are
+  set, so the mode is selected only once.
 **/
 STATIC
 VOID
@@ -337,12 +379,14 @@ NativeResolutionNotify (
   IN VOID       *Context
   )
 {
-  SetVideoPcdsFromConsoleGop (NULL, NULL);
+  if (SetVideoPcdsFromConsoleGop ()) {
+    gBS->CloseEvent (Event);
+  }
 }
 
 /**
-  Register for GOP and EDID installs, to set the boot video PCDs to the
-  native mode before GraphicsConsoleDxe starts on the GOP.
+  Register for GOP installs, to set the boot video PCDs to the native mode
+  before GraphicsConsoleDxe starts on the GOP.
 **/
 VOID
 PlatformRegisterNativeResolutionNotify (
@@ -352,95 +396,14 @@ PlatformRegisterNativeResolutionNotify (
   EFI_STATUS  Status;
   EFI_EVENT   Event;
   VOID        *Registration;
-  UINTN       Index;
-  EFI_GUID    *Protocols[] = {
-    &gEfiGraphicsOutputProtocolGuid,
-    &gEfiEdidDiscoveredProtocolGuid,
-    &gEfiEdidActiveProtocolGuid
-  };
 
   Status = gBS->CreateEvent (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, NativeResolutionNotify, NULL, &Event);
   if (EFI_ERROR (Status)) {
     return;
   }
 
-  for (Index = 0; Index < ARRAY_SIZE (Protocols); Index++) {
-    gBS->RegisterProtocolNotify (Protocols[Index], Event, &Registration);
-  }
-}
-
-/**
-  Return the driver that has the GOP on Handle open BY_DRIVER (the graphics
-  console), or NULL.
-**/
-STATIC
-EFI_HANDLE
-GetGopConsumer (
-  IN EFI_HANDLE  Handle
-  )
-{
-  EFI_STATUS                           Status;
-  EFI_OPEN_PROTOCOL_INFORMATION_ENTRY  *OpenInfo;
-  UINTN                                EntryCount;
-  UINTN                                Index;
-  EFI_HANDLE                           Driver;
-
-  Status = gBS->OpenProtocolInformation (Handle, &gEfiGraphicsOutputProtocolGuid, &OpenInfo, &EntryCount);
+  Status = gBS->RegisterProtocolNotify (&gEfiGraphicsOutputProtocolGuid, Event, &Registration);
   if (EFI_ERROR (Status)) {
-    return NULL;
+    gBS->CloseEvent (Event);
   }
-
-  Driver = NULL;
-  for (Index = 0; Index < EntryCount; Index++) {
-    if ((OpenInfo[Index].Attributes & EFI_OPEN_PROTOCOL_BY_DRIVER) != 0) {
-      Driver = OpenInfo[Index].AgentHandle;
-      break;
-    }
-  }
-
-  FreePool (OpenInfo);
-  return Driver;
-}
-
-/**
-  Make sure the console GOP is in the boot video mode.
-
-  The protocol notify normally sets the PCDs before GraphicsConsoleDxe
-  starts, so this does nothing. If the GOP is in another mode (for example
-  its EDID appeared only after the graphics console started), only the
-  graphics console driver is restarted. The GOP driver itself is never
-  disconnected.
-**/
-VOID
-PlatformSetNativeResolution (
-  VOID
-  )
-{
-  EFI_HANDLE                    GopHandle;
-  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop;
-  EFI_HANDLE                    Consumer;
-  UINT32                        Width;
-  UINT32                        Height;
-
-  if (!SetVideoPcdsFromConsoleGop (&GopHandle, &Gop)) {
-    DEBUG ((DEBUG_INFO, "[Video] No usable GOP, native resolution not set\n"));
-    return;
-  }
-
-  Width  = PcdGet32 (PcdVideoHorizontalResolution);
-  Height = PcdGet32 (PcdVideoVerticalResolution);
-  if ((Gop->Mode->Info != NULL) &&
-      (Gop->Mode->Info->HorizontalResolution == Width) &&
-      (Gop->Mode->Info->VerticalResolution == Height))
-  {
-    return;
-  }
-
-  DEBUG ((DEBUG_INFO, "[Video] GOP not in boot video mode, restarting the graphics console\n"));
-  Consumer = GetGopConsumer (GopHandle);
-  if (Consumer != NULL) {
-    gBS->DisconnectController (GopHandle, Consumer, NULL);
-  }
-
-  gBS->ConnectController (GopHandle, NULL, NULL, TRUE);
 }

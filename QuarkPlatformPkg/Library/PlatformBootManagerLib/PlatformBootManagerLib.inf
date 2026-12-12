@@ -62,7 +62,7 @@
   gEsrtManagementProtocolGuid
   gEfiGenericMemTestProtocolGuid
   gEfiGraphicsOutputProtocolGuid
-  gEfiLegacyBiosProtocolGuid
+  gEfiSimpleTextOutProtocolGuid
   gEfiPciIoProtocolGuid
   gEfiEdidActiveProtocolGuid
   gEfiEdidDiscoveredProtocolGuid

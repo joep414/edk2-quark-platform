@@ -472,7 +472,11 @@
   gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosVersion|"$(SYSTEM_FIRMWARE_FULL_VERSION)"
   gUefiCpuPkgTokenSpaceGuid.PcdCpuCoreCrystalClockFrequency|25000000
   gQuarkPlatformTokenSpaceGuid.PcdS3AcpiReservedMemorySize|0x20000
-  gEfiMdeModulePkgTokenSpaceGuid.PcdResetOnMemoryTypeInformationChange|TRUE
+  #
+  # Save Memory Type Information changes without a reset. A reset drops the
+  # option picked in Boot Manager and only protects S4, which Quark lacks.
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdResetOnMemoryTypeInformationChange|FALSE
   gEfiMdeModulePkgTokenSpaceGuid.PcdVariableStoreSize|0x20000
   gEfiMdeModulePkgTokenSpaceGuid.PcdMaxVariableSize|0x2000
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableSize|0xE000

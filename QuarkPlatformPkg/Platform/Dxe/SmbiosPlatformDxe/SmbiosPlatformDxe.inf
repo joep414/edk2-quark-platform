@@ -39,6 +39,7 @@
   PciLib
   QNCAccessLib
   RngLib
+  TimerLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
   UefiRuntimeServicesTableLib

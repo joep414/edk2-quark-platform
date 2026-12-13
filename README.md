@@ -68,8 +68,6 @@ Typical values for Galileo based boards, values modify the ram chip density conf
 
 See `QuarkPlatformPkg/Readme.md` for the available defines, and [Signing keys](#signing-keys) for the capsule signing defines.
 
-`build.sh` also passes the git commit of the source tree to the build. It is shown with the firmware version, see [Firmware version](#firmware-version).
-
 ## Setup pages
 
 Press `ESC` or `F2` during boot to enter Setup. The firmware adds these pages:
@@ -159,7 +157,7 @@ The version is `MAJOR.MINOR.PATCH.BUILD`, one byte each (`1.2.3.4` is `0x0102030
 
 To release, bump the version and release date in one commit, then tag that commit `vMAJOR.MINOR.PATCH`. Give every released capsule a new version, so the ESRT shows which release a board runs.
 
-The capsule name also records the git commit it was built from, with `-dirty` if the tree had uncommitted changes: `QuarkSystemFirmware.1.0.0.0-0123456789ab.cap`.
+The capsule name also records the git commit it was built from, with `-dirty` if the tree had uncommitted changes: `QuarkSystemFirmware.1.0.0.0-0123456789ab.cap`. The same commit follows the version in SMBIOS and on the setup front page. The build records it before compiling, in `QuarkPlatformPkg/Include/Generated/FirmwareCommit.h`. To set it by hand, pass `-D SYSTEM_FIRMWARE_COMMIT=<text>`.
 
 To block rollback to older releases, raise `SYSTEM_FIRMWARE_LOWEST_SUPPORTED_VERSION`. The board then refuses any capsule with a lower version.
 

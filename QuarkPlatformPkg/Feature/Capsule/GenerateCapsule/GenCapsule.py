@@ -7,9 +7,10 @@
 # The capsule ImageTypeId, firmware version and lowest supported version are
 # read from the AutoGen.h files of the FmpDxe module and the Quark
 # FmpDeviceLib that were just built, so the capsule always matches what the
-# new image reports in the ESRT. The capsule file name is the full version
-# string built into the image, which includes the git commit set by
-# build.sh: QuarkSystemFirmware.<version>[-<commit>[-dirty]].cap
+# new image reports in the ESRT. The capsule file name is the version
+# followed by the git commit built into the image, which the PREBUILD step
+# (QuarkPlatformPkg/Tools/GenFirmwareCommit.py) records:
+# QuarkSystemFirmware.<version>[-<commit>[-dirty]].cap
 #
 # The payload is the complete flash image (FV/QUARK.fd). It is signed with
 # PKCS7 and wrapped in an FMP capsule by BaseTools GenerateCapsule, which
@@ -113,17 +114,18 @@ def GuidFromBytes(Text):
         ''.join('%02x' % V for V in Bytes[10:]))
 
 
-def ReadVpdVersionString(BuildOutput):
+def ReadFirmwareCommit(Workspace):
     #
-    # PcdFirmwareVersionString from the VPD map, or None if not found.
+    # FIRMWARE_COMMIT from the header written by the PREBUILD step, or None
+    # if the header is missing.
     #
-    for MapFile in glob.glob(os.path.join(BuildOutput, 'FV', '*.map')):
-        with open(MapFile, errors='replace') as File:
-            for Line in File:
-                Fields = [Field.strip() for Field in Line.split('|')]
-                if len(Fields) == 5 and Fields[0].endswith('.PcdFirmwareVersionString'):
-                    return Fields[4]
-    return None
+    Header = FindInPackagesPath(
+        Workspace, os.path.join('QuarkPlatformPkg', 'Include', 'Generated', 'FirmwareCommit.h'))
+    if Header is None:
+        return None
+    with open(Header) as File:
+        Match = re.search(r'#define\s+FIRMWARE_COMMIT\s+"([^"]*)"', File.read())
+    return Match.group(1) if Match else None
 
 
 def Main():
@@ -248,19 +250,31 @@ def Main():
         (Version >> 8) & 0xFF, Version & 0xFF)
 
     #
-    # The front page version string is set separately in the DSC: make sure
-    # it shows the same version as the ESRT.
+    # SmbiosPlatformDxe builds the SMBIOS and front page version strings
+    # from PcdSmbiosBiosVersion: make sure it shows the same version as the
+    # ESRT.
     #
-    VpdVersionString = ReadVpdVersionString(BuildOutput)
-    if VpdVersionString is None:
-        Error('PcdFirmwareVersionString not found in the VPD map')
-    Match = re.search(r'v(%s(?:-[0-9A-Za-z.-]+)?)"$' % re.escape(VersionString), VpdVersionString)
+    SmbiosAutoGenC = ReadAutoGen(os.path.join(
+        'QuarkPlatformPkg', 'Platform', 'Dxe', 'SmbiosPlatformDxe', 'SmbiosPlatformDxe'), 'AutoGen.c')
+    Match = re.search(r'_gPcd_FixedAtBuild_PcdSmbiosBiosVersion\[\d+\]\s*=\s*\{([^}]*)\}', SmbiosAutoGenC)
     if Match is None:
-        Error('PcdFirmwareVersionString %s does not match version %s: '
-              'update SYSTEM_FIRMWARE_VERSION_STRING' % (VpdVersionString, VersionString))
-    FullVersion = Match.group(1)
-    if FullVersion == VersionString:
-        Log('WARNING: SYSTEM_FIRMWARE_COMMIT not set, the capsule name has no commit')
+        Error('PcdSmbiosBiosVersion not found in the SmbiosPlatformDxe AutoGen.c')
+    BiosVersion = bytes(int(V, 0) for V in Match.group(1).split(',') if V.strip()).rstrip(b'\0').decode()
+    if BiosVersion != VersionString:
+        Error('PcdSmbiosBiosVersion %s does not match version %s: '
+              'update SYSTEM_FIRMWARE_VERSION_STRING' % (BiosVersion, VersionString))
+
+    #
+    # The commit built into the image, recorded by the PREBUILD step.
+    #
+    Commit = ReadFirmwareCommit(Workspace)
+    if Commit is None:
+        Error('FirmwareCommit.h not found: the PREBUILD step did not run')
+    if Commit:
+        FullVersion = '%s-%s' % (VersionString, Commit)
+    else:
+        FullVersion = VersionString
+        Log('WARNING: not a git checkout, the capsule name has no commit')
 
     CapsulesPath = os.path.join(BuildOutput, 'Capsules')
     os.makedirs(CapsulesPath, exist_ok=True)

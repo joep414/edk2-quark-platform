@@ -7,6 +7,8 @@
 
 #include "SmbiosPlatformDxe.h"
 
+#include <Generated/FirmwareCommit.h>
+
 //
 // BIOS characteristics (SMBIOS 7.1.1).
 //
@@ -31,6 +33,45 @@
 #define LEGACY_BIOS_SEGMENT  0xE000
 
 /**
+  Build the firmware version string: the ESRT version, followed by the git
+  commit of the source tree when it is known (1.0.0.0-0123456789ab-dirty).
+  The commit comes from FirmwareCommit.h, written by the PREBUILD step of
+  Quark.dsc.
+
+  The same string, prefixed with "v", is set as PcdFirmwareVersionString
+  for the setup front page.
+
+  @param[out]  Version      Buffer for the version string.
+  @param[in]   VersionSize  Size of Version in bytes.
+**/
+STATIC
+VOID
+SmbiosGetFirmwareVersion (
+  OUT CHAR8  *Version,
+  IN  UINTN  VersionSize
+  )
+{
+  CHAR16      FrontPageVersion[64];
+  UINTN       Size;
+  EFI_STATUS  Status;
+
+  AsciiStrCpyS (Version, VersionSize, (CONST CHAR8 *)PcdGetPtr (PcdSmbiosBiosVersion));
+  if (FIRMWARE_COMMIT[0] != '\0') {
+    AsciiStrCatS (Version, VersionSize, "-");
+    AsciiStrCatS (Version, VersionSize, FIRMWARE_COMMIT);
+  }
+
+  StrCpyS (FrontPageVersion, ARRAY_SIZE (FrontPageVersion), L"v");
+  Size = StrLen (FrontPageVersion);
+  AsciiStrToUnicodeStrS (Version, FrontPageVersion + Size, ARRAY_SIZE (FrontPageVersion) - Size);
+  Size   = StrSize (FrontPageVersion);
+  Status = PcdSetPtrS (PcdFirmwareVersionString, &Size, FrontPageVersion);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "SMBIOS: cannot set the firmware version string: %r\n", Status));
+  }
+}
+
+/**
   Add the BIOS information (Type 0).
 **/
 EFI_STATUS
@@ -41,6 +82,7 @@ SmbiosAddBiosInformation (
   SMBIOS_TABLE_TYPE0  Record;
   SMBIOS_STRING_SET   Strings;
   CHAR8               Vendor[64];
+  CHAR8               Version[64];
   UINT32              Revision;
   UINT64              Characteristics;
   UINT64              RomBlocks;
@@ -58,9 +100,10 @@ SmbiosAddBiosInformation (
   ZeroMem (Vendor, sizeof (Vendor));
   UnicodeStrToAsciiStrS ((CONST CHAR16 *)PcdGetPtr (PcdFirmwareVendor), Vendor, sizeof (Vendor));
   Revision = PcdGet32 (PcdFirmwareRevision);
+  SmbiosGetFirmwareVersion (Version, sizeof (Version));
 
   Record.Vendor          = SmbiosAddString (&Strings, Vendor);
-  Record.BiosVersion     = SmbiosAddString (&Strings, (CONST CHAR8 *)PcdGetPtr (PcdSmbiosBiosVersion));
+  Record.BiosVersion     = SmbiosAddString (&Strings, Version);
   Record.BiosReleaseDate = SmbiosAddString (&Strings, (CONST CHAR8 *)PcdGetPtr (PcdSmbiosBiosReleaseDate));
 
   //

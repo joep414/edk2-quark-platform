@@ -2,4 +2,4 @@ Build/
 QuarkPlatformPkg/Csm/Csm16/Csm16.bin
 .vscode/
 .edkCode/
-.submodule_fixed
+QuarkPlatformPkg/Include/Generated/

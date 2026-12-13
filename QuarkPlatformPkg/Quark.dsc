@@ -63,12 +63,12 @@
   # 0xMMmmppbb (MAJOR.MINOR.PATCH.BUILD, one byte each).
   # SYSTEM_FIRMWARE_VERSION_STRING is the same version in dotted form; the
   # capsule build fails if the two differ.
-  # SYSTEM_FIRMWARE_COMMIT is the git commit of the source tree, with
-  # "-dirty" if it has uncommitted changes. build.sh sets it from git. It is
-  # appended to the version string on the setup front page, in SMBIOS and
-  # in the capsule name (1.0.0.0-0123456789ab-dirty). It does not change
-  # the FMP version, so a capsule built from changed sources at the same
-  # version can still be applied.
+  # The git commit of the source tree, with "-dirty" if it has uncommitted
+  # changes, is appended to the version string on the setup front page, in
+  # SMBIOS and in the capsule name (1.0.0.0-0123456789ab-dirty). The
+  # PREBUILD step below records it; -D SYSTEM_FIRMWARE_COMMIT=<text>
+  # overrides it. It does not change the FMP version, so a capsule built
+  # from changed sources at the same version can still be applied.
   # SYSTEM_FIRMWARE_RELEASE_DATE (MM/DD/YYYY) is the SMBIOS BIOS release date.
   # Bump all three in the release commit and tag it vMAJOR.MINOR.PATCH.
   #
@@ -88,12 +88,13 @@
   DEFINE SYSTEM_FIRMWARE_VERSION_STRING           = 1.0.0.0
   DEFINE SYSTEM_FIRMWARE_RELEASE_DATE             = 12/11/2026
   DEFINE SYSTEM_FIRMWARE_LOWEST_SUPPORTED_VERSION = 0x00000000
-!ifdef SYSTEM_FIRMWARE_COMMIT
-  DEFINE SYSTEM_FIRMWARE_FULL_VERSION             = $(SYSTEM_FIRMWARE_VERSION_STRING)-$(SYSTEM_FIRMWARE_COMMIT)
-!else
-  DEFINE SYSTEM_FIRMWARE_FULL_VERSION             = $(SYSTEM_FIRMWARE_VERSION_STRING)
-!endif
   DEFINE CAPSULE_PKCS7_CERT_INC                   = BaseTools/Source/Python/Pkcs7Sign/TestRoot.cer.gFmpDevicePkgTokenSpaceGuid.PcdFmpDevicePkcs7CertBufferXdr.inc
+
+  #
+  # Record the git commit of the source tree in
+  # QuarkPlatformPkg/Include/Generated/FirmwareCommit.h before the build.
+  #
+  PREBUILD                                        = python3 QuarkPlatformPkg/Tools/GenFirmwareCommit.py
 
   #
   # Build the signed update capsule after the flash image.
@@ -469,7 +470,7 @@
   gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpVersion|$(SYSTEM_FIRMWARE_VERSION)
   gQuarkPlatformTokenSpaceGuid.PcdSystemFirmwareFmpLowestSupportedVersion|$(SYSTEM_FIRMWARE_LOWEST_SUPPORTED_VERSION)
   gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosReleaseDate|"$(SYSTEM_FIRMWARE_RELEASE_DATE)"
-  gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosVersion|"$(SYSTEM_FIRMWARE_FULL_VERSION)"
+  gQuarkPlatformTokenSpaceGuid.PcdSmbiosBiosVersion|"$(SYSTEM_FIRMWARE_VERSION_STRING)"
   gUefiCpuPkgTokenSpaceGuid.PcdCpuCoreCrystalClockFrequency|25000000
   gQuarkPlatformTokenSpaceGuid.PcdS3AcpiReservedMemorySize|0x20000
   #
@@ -629,6 +630,12 @@
   gQuarkPlatformTokenSpaceGuid.PcdEnableFastBoot|$(FAST_BOOT)
   gQuarkPlatformTokenSpaceGuid.PcdUserIsPhysicallyPresent|$(FAST_BOOT)
   gQuarkPlatformTokenSpaceGuid.PcdSpiFlashDeviceSize|0
+  #
+  # Front page version line. SmbiosPlatformDxe sets it at boot to
+  # "v<version>-<commit>". The board name is shown separately as the SMBIOS
+  # system product name.
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"v$(SYSTEM_FIRMWARE_VERSION_STRING)"|VOID*|128
 
   #
   # Console profiles, as in commercial firmware.
@@ -705,11 +712,6 @@
   gQuarkPlatformTokenSpaceGuid.PcdPlatformType|*|0x0008
   gQuarkPlatformTokenSpaceGuid.PcdPlatformTypeName|*|64|L"GalileoGen2"
 !endif
-  #
-  # Front page version line. The board name is shown separately as the
-  # SMBIOS system product name. GenCapsule.py parses the version after "v".
-  #
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|*|128|L"v$(SYSTEM_FIRMWARE_FULL_VERSION)"
   #
   # Conservative X1000 DDR3-800 profile for 1-Gbit x8 devices. tRAS=20 and
   # tFAW=28 clocks match the controller's documented reset defaults.

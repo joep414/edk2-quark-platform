@@ -57,6 +57,7 @@
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareRevision                     ## CONSUMES
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor                       ## CONSUMES
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString                ## PRODUCES
   gQuarkPlatformTokenSpaceGuid.PcdFlashAreaSize                          ## CONSUMES
   gQuarkPlatformTokenSpaceGuid.PcdPlatformType                           ## CONSUMES
   gQuarkPlatformTokenSpaceGuid.PcdPlatformTypeName                       ## CONSUMES
